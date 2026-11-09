@@ -1,0 +1,50 @@
+# === Python ===
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+.Python
+
+# === Virtual environment ===
+.venv/
+venv/
+env/
+
+# === Environment / secrets ===
+.env
+*.env
+
+# === Testing & coverage ===
+.pytest_cache/
+.coverage
+htmlcov/
+coverage.xml
+
+# === Editors ===
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+
+# === Streamlit ===
+.streamlit/secrets.toml
+
+# === Runtime data ===
+data/*.db
+data/*.index
+data/*.faiss
+data/!.gitkeep
+
+# === Logs ===
+*.log
+logs/
+
+# === Build artefacts ===
+*.whl
+*.tar.gz
