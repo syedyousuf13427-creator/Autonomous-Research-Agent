@@ -138,7 +138,7 @@ export const PDFChatView: React.FC<PDFChatViewProps> = ({ mockMode, preselectedT
         </label>
       </div>
 
-      {preselectedTitle && !hasPreselectedMatch && (
+      {preselectedTitle && !hasPreselectedMatch && !activeDoc && (
         <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs shrink-0">
           You selected “{preselectedTitle}”. No matching PDF is uploaded yet. Download the paper PDF from its publisher or repository and upload it here to read and ask questions about it.
         </div>
