@@ -476,7 +476,7 @@ async def generate_literature_review(req: LiteratureReviewRequest) -> dict[str, 
     use_mock = req.mock if req.mock is not None else settings.mock_mode
 
     if use_mock:
-        review_md = _mock_literature_review(req.topic, req.papers)
+        review_md = _mock_literature_review(req.topic, req.papers, req.style)
     else:
         review_md = await _generate_review_with_gemini(req.topic, req.papers, req.style)
 
@@ -496,63 +496,43 @@ async def generate_literature_review(req: LiteratureReviewRequest) -> dict[str, 
     return {"id": rev_id, "topic": req.topic, "review_md": review_md}
 
 
-def _mock_literature_review(topic: str, papers: list[dict[str, Any]]) -> str:
-    """Generate a deterministic mock literature review."""
-    paper_list = "\n".join(
-        f"- **{p.get('title', 'Untitled')}** ({p.get('year', 'n.d.')}) — {(p.get('abstract', ''))[:120]}…"
-        for p in papers[:6]
-    )
-    return f"""# Literature Review: {topic}
+def _mock_literature_review(
+    topic: str,
+    papers: list[dict[str, Any]],
+    style: str = "thematic",
+) -> str:
+    """Return a transparent evidence inventory instead of fabricated synthesis."""
+    paper_sections = []
+    for index, paper in enumerate(papers, start=1):
+        authors = ", ".join(paper.get("authors", [])) or "Authors not supplied"
+        abstract = (paper.get("abstract") or "").strip()
+        paper_sections.append(
+            f"### {index}. {paper.get('title', 'Untitled')}\n"
+            f"**Authors:** {authors}\n"
+            f"**Year:** {paper.get('year') or 'Not supplied'}\n"
+            f"**Venue:** {paper.get('venue') or 'Not supplied'}\n\n"
+            f"**Abstract supplied:** {abstract if abstract else 'No abstract was supplied.'}"
+        )
 
-## Abstract
+    guidance = {
+        "thematic": "Group the selected papers by recurring research questions, methods, and findings.",
+        "chronological": "Arrange the selected papers by publication year and explain how the work develops over time.",
+        "methodological": "Compare the selected papers' datasets, methods, evaluation protocols, and limitations.",
+    }.get(style, "Organize the selected papers and compare their evidence.")
 
-This literature review synthesises {len(papers)} recent papers on the topic of *{topic}*,
-identifying key themes, methodological approaches, and research gaps.
-
-## 1. Introduction
-
-The field of {topic} has seen significant advancements in recent years.
-Scholars have approached this area from multiple disciplinary perspectives,
-contributing a rich body of evidence that this review aims to synthesise.
-
-## 2. Reviewed Papers
-
-{paper_list}
-
-## 3. Key Themes
-
-### 3.1 Methodological Innovations
-Across the reviewed literature, a consistent emphasis on empirical validation
-and rigorous experimental design is evident. Authors demonstrate an increasing
-preference for large-scale benchmark evaluation.
-
-### 3.2 Theoretical Frameworks
-Multiple theoretical lenses have been applied, with transformer-based architectures
-and attention mechanisms dominating recent contributions.
-
-### 3.3 Research Gaps
-Despite substantial progress, several gaps remain: limited cross-domain
-generalisation, lack of interpretable reasoning traces, and insufficient
-evaluation on out-of-distribution tasks.
-
-## 4. Synthesis
-
-The convergence of large-scale pre-training with structured retrieval mechanisms
-represents the most promising current direction. Future work should address
-robustness, efficiency, and real-world deployment constraints.
-
-## 5. Conclusion
-
-This review demonstrates that {topic} is a rapidly maturing field with growing
-methodological consensus. The papers surveyed suggest strong momentum toward
-more robust, interpretable, and scalable solutions.
-
-## References
-
-""" + "\n".join(
-        f"[{i+1}] {p.get('authors', ['Unknown'])[0] if p.get('authors') else 'Unknown'} "
-        f"et al. ({p.get('year', 'n.d.')}). {p.get('title', 'Untitled')}. {p.get('venue', '')}."
-        for i, p in enumerate(papers[:8])
+    return (
+        f"# Literature Review Evidence Inventory: {topic}\n\n"
+        "## Mock-mode notice\n\n"
+        "This is an evidence inventory, not an AI-generated literature review. "
+        "Mock mode does not infer findings, agreement, contradictions, or research gaps. "
+        "Only the metadata and abstracts supplied with the selected references are shown.\n\n"
+        f"## Selected papers ({len(papers)})\n\n"
+        + "\n\n".join(paper_sections)
+        + "\n\n## Suggested organization\n\n"
+        + f"**{style.title()} approach:** {guidance}\n\n"
+        + "## Analysis still required\n\n"
+        "A real synthesis should compare claims against the full papers, verify methods and results, "
+        "and cite the exact supporting passages. Run with a configured live model to request that analysis.\n"
     )
 
 
