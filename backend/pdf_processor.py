@@ -399,12 +399,10 @@ async def chat_with_pdf(
     history = await get_chat_history(doc_id, limit=10, db_path=db_path)
 
     if mock_mode:
-        # Deterministic mock answer
+        # Mock mode performs retrieval only; it must not pretend to generate an AI answer.
         response = (
-            f"Based on **{doc['title']}**, I can see that the document covers "
-            f"{doc.get('page_count', 'several')} pages and discusses key themes relevant to "
-            f"your question: *\"{user_message}\"*. In a live session, Gemini would analyse the "
-            f"full document text and provide a detailed, cited answer."
+            "Mock mode — retrieved text only (not an AI-generated answer).\n\n"
+            + (context if context else "No relevant extracted text was found for this question. Try different keywords.")
         )
         await save_chat_message(doc_id, "user", user_message, db_path)
         await save_chat_message(doc_id, "assistant", response, db_path)
