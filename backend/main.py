@@ -108,9 +108,9 @@ class ResearchResponse(BaseModel):
 # Routes
 # ---------------------------------------------------------------------------
 @app.get("/health", tags=["meta"])
-async def health() -> dict[str, str]:
-    """Liveness probe — returns immediately without touching the DB."""
-    return {"status": "ok"}
+async def health() -> dict[str, Any]:
+    """Liveness and frontend configuration probe."""
+    return {"status": "ok", "mock_mode": settings.mock_mode}
 
 
 @app.get("/", tags=["meta"])
@@ -303,14 +303,26 @@ async def get_research(session_id: str) -> dict[str, Any]:
 
 @app.get("/sessions", tags=["research"])
 async def list_sessions() -> dict[str, Any]:
-    """List all in-memory sessions."""
-    return {
-        "count": len(_sessions),
-        "sessions": [
-            {"session_id": k, "query": v["query"], "status": v["status"]}
-            for k, v in _sessions.items()
-        ],
-    }
+    """List persisted research sessions, including sessions from earlier runs."""
+    try:
+        if DB_PATH.exists():
+            async with aiosqlite.connect(DB_PATH) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    """SELECT id AS session_id, query, status, created_at, updated_at
+                       FROM research_sessions ORDER BY created_at DESC LIMIT 100"""
+                ) as cursor:
+                    rows = await cursor.fetchall()
+            sessions = [dict(row) for row in rows]
+            return {"count": len(sessions), "sessions": sessions}
+    except Exception as exc:
+        logger.warning("Could not list persisted research sessions: %s", exc)
+
+    sessions = [
+        {"session_id": key, "query": value.get("query", ""), "status": value.get("status", "unknown")}
+        for key, value in _sessions.items()
+    ]
+    return {"count": len(sessions), "sessions": sessions}
 
 
 # ---------------------------------------------------------------------------
