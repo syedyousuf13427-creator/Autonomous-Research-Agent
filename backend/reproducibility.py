@@ -44,14 +44,14 @@ SIGNAL_PATTERNS: dict[str, tuple[str, re.Pattern[str]]] = {
         r"(?:epochs?|training\s+epochs?)\s*(?:=|:|of)?\s*(\d{1,4})\b|"
         r"\b(\d{1,4})\s+epochs?\b", re.IGNORECASE)),
     "batch_size": ("Batch size", re.compile(
-        r"\bbatch[\s_-]*size\s*(?:=|:|of)?\s*(\d{1,5})\b", re.IGNORECASE)),
+        r"\bbatch[\s_-]*size\s*(?:=|:|of|was|is)?\s*(\d{1,5})\b", re.IGNORECASE)),
     "learning_rate": ("Learning rate", re.compile(
-        r"\b(?:learning[\s_-]*rate|lr)\s*(?:=|:|of)?\s*"
+        r"\b(?:learning[\s_-]*rate|lr)\s*(?:=|:|of|was|is)?\s*"
         r"(1e[-+]?\d+|0?\.\d+|\d+(?:\.\d+)?(?:e[-+]?\d+)?)\b", re.IGNORECASE)),
     "optimizer": ("Optimizer", re.compile(
         r"\b(AdamW|Adam|SGD|RMSprop|Adagrad|Adadelta|NAdam|LAMB)\b", re.IGNORECASE)),
     "seed": ("Random seed", re.compile(
-        r"\b(?:random[\s_-]*seed|manual_seed|random_state|seed)\s*(?:=|:|of)?\s*(\d{1,9})\b",
+        r"\b(?:random[\s_-]*seed|manual_seed|random_state|seed)\s*(?:=|:|of|was|is)?\s*(\d{1,9})\b",
         re.IGNORECASE)),
     "metric": ("Reported metric", re.compile(
         r"\b(accuracy|top[- ]?1|top[- ]?5|F1(?:[- ]score)?|precision|recall|"
