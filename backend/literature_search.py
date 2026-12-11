@@ -458,9 +458,9 @@ async def search_papers(
     all_papers.sort(key=lambda p: (-(p.citation_count or 0), -p.relevance_score))
     unique = _deduplicate(all_papers)
 
-    # Fallback to mock if no results from any live source
+    # Never present demo records as real search results in live mode.
     if not unique:
-        logger.info("All live sources returned empty; falling back to mock papers")
-        return [p.to_dict() for p in _MOCK_PAPERS[:limit]]
+        logger.warning("No live literature results were returned by the selected providers")
+        return []
 
     return [p.to_dict() for p in unique[:limit]]
