@@ -276,3 +276,31 @@ async def test_literature_review_validation_errors(async_client: httpx.AsyncClie
         json={"topic": "Transformers", "papers": [], "mock": True},
     )
     assert resp2.status_code == 422
+
+
+async def test_pdf_upload_rejects_invalid_pdf_bytes(async_client: httpx.AsyncClient):
+    """A .pdf filename must not allow arbitrary non-PDF bytes."""
+    files = {"file": ("not-really.pdf", io.BytesIO(b"not a PDF"), "application/pdf")}
+    response = await async_client.post("/pdf/upload", files=files)
+    assert response.status_code == 422
+    assert "valid PDF" in response.json()["detail"]
+
+
+async def test_pdf_chat_unknown_document_returns_404(async_client: httpx.AsyncClient):
+    """Unknown document IDs should be reported as a client-visible 404."""
+    response = await async_client.post(
+        "/pdf/does-not-exist/chat",
+        json={"message": "Summarise this paper", "mock": True},
+    )
+    assert response.status_code == 404
+    assert response.json()["detail"] == "PDF document not found"
+
+
+async def test_pdf_chat_rejects_blank_message(async_client: httpx.AsyncClient):
+    """Whitespace-only questions must not be sent to the model."""
+    response = await async_client.post(
+        "/pdf/does-not-exist/chat",
+        json={"message": "   ", "mock": True},
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == "message must not be empty"
