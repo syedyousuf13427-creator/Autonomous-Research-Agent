@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowRight, FolderOpen } from 'lucide-react';
 import { listSessions } from '../api';
 
-interface AnalyticsViewProps {
+interface ResearchLibraryViewProps {
   onSelectSession: (query: string) => void;
 }
 
@@ -12,7 +12,7 @@ interface SessionSummary {
   status: string;
 }
 
-export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ onSelectSession }) => {
+export const ResearchLibraryView: React.FC<ResearchLibraryViewProps> = ({ onSelectSession }) => {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -78,4 +78,4 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ onSelectSession })
   );
 };
 
-export default AnalyticsView;
+export default ResearchLibraryView;
