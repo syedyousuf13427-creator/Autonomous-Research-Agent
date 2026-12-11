@@ -31,46 +31,8 @@ export const ReferenceManagerView: React.FC = () => {
 
   const loadCitations = async () => {
     const list = await getCitations();
-    // Default mock sample if empty
-    if (list.length === 0) {
-      setCitations([
-        {
-          id: '1',
-          title: 'Attention Is All You Need',
-          authors: ['Ashish Vaswani', 'Noam Shazeer', 'Niki Parmar', 'Jakob Uszkoreit'],
-          year: 2017,
-          venue: 'Advances in Neural Information Processing Systems (NeurIPS)',
-          doi: '10.48550/arXiv.1706.03762',
-          url: 'https://arxiv.org/abs/1706.03762',
-          citation_key: 'vaswani2017attention',
-          tags: ['deep-learning', 'transformers', 'nlp'],
-        },
-        {
-          id: '2',
-          title: 'BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding',
-          authors: ['Jacob Devlin', 'Ming-Wei Chang', 'Kenton Lee', 'Kristina Toutanova'],
-          year: 2019,
-          venue: 'NAACL-HLT 2019',
-          doi: '10.18653/v1/N19-1423',
-          url: 'https://arxiv.org/abs/1810.04805',
-          citation_key: 'devlin2019bert',
-          tags: ['pre-training', 'nlp', 'bidirectional'],
-        },
-        {
-          id: '3',
-          title: 'Language Models are Few-Shot Learners',
-          authors: ['Tom B. Brown', 'Benjamin Mann', 'Nick Ryder'],
-          year: 2020,
-          venue: 'Advances in Neural Information Processing Systems (NeurIPS 2020)',
-          doi: '10.48550/arXiv.2005.14165',
-          url: 'https://arxiv.org/abs/2005.14165',
-          citation_key: 'brown2020gpt3',
-          tags: ['scaling', 'few-shot', 'gpt'],
-        },
-      ]);
-    } else {
-      setCitations(list);
-    }
+    setCitations(list);
+
   };
 
   const handleDelete = async (id: string) => {
