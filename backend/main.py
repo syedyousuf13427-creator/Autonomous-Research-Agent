@@ -578,3 +578,55 @@ Use academic prose. Cite papers as [1], [2], etc. Be specific about findings."""
         ),
     )
     return response.text or "Literature review generation failed."
+
+
+# ---------------------------------------------------------------------------
+# Research Reproducibility Twin
+# ---------------------------------------------------------------------------
+class ReproducibilityAuditRequest(BaseModel):
+    document_id: str = Field(min_length=1, max_length=80)
+    repository_url: str = Field(min_length=10, max_length=500)
+
+
+@app.post("/reproducibility/audit", tags=["reproducibility"])
+async def audit_reproducibility(req: ReproducibilityAuditRequest) -> dict[str, Any]:
+    """Compare extracted paper methodology against a public GitHub repository.
+
+    The repository is inspected through GitHub's API. No repository code is run.
+    """
+    if not req.document_id.strip() or not req.repository_url.strip():
+        raise HTTPException(status_code=422, detail="A PDF document and GitHub repository URL are required")
+
+    from backend.pdf_processor import get_pdf_document
+    from backend.reproducibility import RepositoryAuditError, run_reproducibility_audit
+
+    document = await get_pdf_document(req.document_id.strip())
+    if document is None:
+        raise HTTPException(status_code=404, detail="PDF document not found")
+
+    try:
+        result = await run_reproducibility_audit(
+            paper_text=document.get("full_text", ""),
+            repository_url=req.repository_url.strip(),
+        )
+        result["paper"] = {
+            "document_id": document["id"],
+            "title": document.get("title") or document.get("filename") or "Uploaded paper",
+            "filename": document.get("filename"),
+        }
+        return result
+    except RepositoryAuditError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        from httpx import HTTPError
+        if isinstance(exc, HTTPError):
+            logger.warning("GitHub request failed during reproducibility audit: %s", exc)
+            raise HTTPException(
+                status_code=502,
+                detail="Could not reach GitHub. Check your connection and try again.",
+            ) from exc
+        logger.exception("Reproducibility audit failed: %s", exc)
+        raise HTTPException(
+            status_code=500,
+            detail="The reproducibility audit could not be completed.",
+        ) from exc
