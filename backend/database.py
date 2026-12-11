@@ -126,7 +126,8 @@ async def save_session_results(
             subtasks = excluded.subtasks,
             gaps = excluded.gaps,
             report_md = excluded.report_md,
-            updated_at = excluded.updated_at
+            updated_at = excluded.updated_at,
+            user_id = COALESCE(research_sessions.user_id, excluded.user_id)
         """,
         (session_id, query, status, subtasks_json, gaps_json, report_md, now_iso, user_id),
     )

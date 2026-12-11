@@ -73,6 +73,7 @@ async def save_citation(
                 tags        = excluded.tags,
                 notes       = excluded.notes,
                 updated_at  = excluded.updated_at
+            WHERE citations.user_id = excluded.user_id
             """,
             (
                 cid,

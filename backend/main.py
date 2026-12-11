@@ -332,7 +332,7 @@ async def list_sessions(request: Request) -> dict[str, Any]:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     """SELECT id AS session_id, query, status, created_at, updated_at
-                       FROM research_sessions ORDER BY created_at DESC LIMIT 100"""
+                       FROM research_sessions WHERE user_id = ? ORDER BY created_at DESC LIMIT 100""", (request.state.user["id"],)
                 ) as cursor:
                     rows = await cursor.fetchall()
             sessions = [dict(row) for row in rows]
