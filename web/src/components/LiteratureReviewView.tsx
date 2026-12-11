@@ -97,13 +97,13 @@ export const LiteratureReviewView: React.FC<LiteratureReviewViewProps> = ({ mock
       <div>
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#FD7C47] mb-1">
           <ListChecks className="w-3.5 h-3.5" />
-          <span>PRISMA-Aligned Evidence Synthesis</span>
+          <span>{mockMode ? 'Reference Evidence Inventory' : 'Evidence Synthesis'}</span>
         </div>
         <h1 className="text-2xl sm:text-3xl font-bold text-[#1C1917] dark:text-[#FAF9F8] font-serif-academic">
           Literature Review Generator
         </h1>
         <p className="text-sm text-[#78716C] dark:text-[#A8A29E] mt-1">
-          Synthesize multiple empirical studies into a coherent, structured literature review with thematic sections and cited references.
+          {mockMode ? "Mock mode creates a transparent inventory of your selected references; it does not invent cross-paper findings." : "Synthesize the selected saved references into a structured literature review. Verify claims against the original papers before submission."}
         </p>
       </div>
 
@@ -202,7 +202,7 @@ export const LiteratureReviewView: React.FC<LiteratureReviewViewProps> = ({ mock
             ) : (
               <>
                 <Sparkles className="w-4 h-4" />
-                <span>Generate Literature Review</span>
+                <span>{mockMode ? "Build Evidence Inventory" : "Generate Literature Review"}</span>
               </>
             )}
           </button>
