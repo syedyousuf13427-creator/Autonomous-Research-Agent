@@ -158,3 +158,59 @@ async def test_fetch_snapshot_maps_missing_repository_to_safe_error():
             "https://github.com/example/missing",
             transport=httpx.MockTransport(handler),
         )
+
+
+@pytest.mark.asyncio
+async def test_reproducibility_endpoint_returns_paper_and_audit(monkeypatch, async_client: httpx.AsyncClient):
+    from backend import pdf_processor, reproducibility
+
+    async def fake_get_pdf_document(document_id: str):
+        return {
+            "id": document_id,
+            "filename": "experiment.pdf",
+            "title": "A Reproducibility Paper",
+            "full_text": "Paper text with enough content to audit the model and training settings.",
+        }
+
+    async def fake_run_audit(paper_text: str, repository_url: str):
+        assert "Paper text" in paper_text
+        assert repository_url == "https://github.com/example/research"
+        return {
+            "audit_id": "audit-test",
+            "repository": {"name": "example/research"},
+            "summary": {"matched": 1, "conflict": 0, "missing_in_repo": 0, "needs_review": 0},
+            "findings": [],
+        }
+
+    monkeypatch.setattr(pdf_processor, "get_pdf_document", fake_get_pdf_document)
+    monkeypatch.setattr(reproducibility, "run_reproducibility_audit", fake_run_audit)
+
+    response = await async_client.post(
+        "/reproducibility/audit",
+        json={
+            "document_id": "paper-test-id",
+            "repository_url": "https://github.com/example/research",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["audit_id"] == "audit-test"
+    assert response.json()["paper"]["title"] == "A Reproducibility Paper"
+
+
+@pytest.mark.asyncio
+async def test_reproducibility_endpoint_returns_404_for_unknown_pdf(monkeypatch, async_client: httpx.AsyncClient):
+    from backend import pdf_processor
+
+    async def fake_get_pdf_document(document_id: str):
+        return None
+
+    monkeypatch.setattr(pdf_processor, "get_pdf_document", fake_get_pdf_document)
+    response = await async_client.post(
+        "/reproducibility/audit",
+        json={
+            "document_id": "missing-paper",
+            "repository_url": "https://github.com/example/research",
+        },
+    )
+    assert response.status_code == 404
