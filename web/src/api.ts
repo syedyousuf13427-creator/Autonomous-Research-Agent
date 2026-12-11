@@ -75,6 +75,7 @@ export interface PDFDocument {
   abstract?: string;
   page_count: number;
   created_at?: string;
+  full_text?: string;
 }
 
 export interface ChatMessage {
@@ -94,6 +95,17 @@ export async function checkBackendHealth(): Promise<boolean> {
     return res.ok;
   } catch {
     return false;
+  }
+}
+
+export async function getBackendMockMode(): Promise<boolean | null> {
+  try {
+    const res = await fetch(`${BASE_URL}/health`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    return typeof data.mock_mode === "boolean" ? data.mock_mode : null;
+  } catch {
+    return null;
   }
 }
 
@@ -187,6 +199,15 @@ export async function uploadPDF(file: File): Promise<PDFDocument> {
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: 'PDF upload failed' }));
     throw new Error(err.detail || 'PDF processing failed');
+  }
+  return res.json();
+}
+
+export async function getPDFDocument(docId: string): Promise<PDFDocument> {
+  const res = await fetch(`${BASE_URL}/pdf/${docId}`);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Could not load PDF document" }));
+    throw new Error(err.detail || "Could not load PDF document");
   }
   return res.json();
 }
