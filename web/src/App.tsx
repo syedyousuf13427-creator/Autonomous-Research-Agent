@@ -9,7 +9,7 @@ import { WriterView } from './components/WriterView';
 import { ReferenceManagerView } from './components/ReferenceManagerView';
 import { ResearchLibraryView } from './components/ResearchLibraryView';
 import { ReproducibilityTwinView } from './components/ReproducibilityTwinView';
-import { checkBackendHealth } from './api';
+import { checkBackendHealth, getBackendMockMode } from './api';
 
 export function App() {
   const [currentView, setCurrentView] = useState<string>('dashboard');
@@ -27,6 +27,18 @@ export function App() {
       setBackendOnline(ok);
       if (!ok) setMockMode(true);
     };
+    const loadExecutionMode = async () => {
+      const configuredMockMode = await getBackendMockMode();
+      if (!active) return;
+      if (configuredMockMode === null) {
+        setBackendOnline(false);
+        setMockMode(true);
+      } else {
+        setBackendOnline(true);
+        setMockMode(configuredMockMode);
+      }
+    };
+    void loadExecutionMode();
     void probe();
     const interval = window.setInterval(() => void probe(), 15000);
     return () => {
@@ -45,9 +57,11 @@ export function App() {
     setCurrentView('research');
   };
 
+  const [preselectedPaperTitle, setPreselectedPaperTitle] = useState<string>('');
+
   const handleOpenPDFChat = (paperTitle: string) => {
+    setPreselectedPaperTitle(paperTitle);
     setCurrentView('pdf');
-    showToast(`Open the paper PDF in Document Analysis: ${paperTitle.slice(0, 45)}`);
   };
 
   return (
@@ -81,7 +95,7 @@ export function App() {
             />
           )}
 
-          {currentView === 'pdf' && <PDFChatView mockMode={mockMode} />}
+          {currentView === 'pdf' && <PDFChatView mockMode={mockMode} preselectedTitle={preselectedPaperTitle} />}
 
           {currentView === 'literature-review' && (
             <LiteratureReviewView mockMode={mockMode} />
