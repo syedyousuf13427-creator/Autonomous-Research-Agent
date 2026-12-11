@@ -18,6 +18,7 @@ export function App() {
   const [backendOnline, setBackendOnline] = useState<boolean>(true);
   const [researchQuery, setResearchQuery] = useState<string>('');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [preselectedPaperTitle, setPreselectedPaperTitle] = useState<string>('');
 
   useEffect(() => {
     let active = true;
@@ -56,8 +57,6 @@ export function App() {
     setResearchQuery(query);
     setCurrentView('research');
   };
-
-  const [preselectedPaperTitle, setPreselectedPaperTitle] = useState<string>('');
 
   const handleOpenPDFChat = (paperTitle: string) => {
     setPreselectedPaperTitle(paperTitle);
