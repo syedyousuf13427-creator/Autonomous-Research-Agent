@@ -242,3 +242,61 @@ export async function generateLiteratureReview(
   }
   return res.json();
 }
+
+
+export type ReproducibilityStatus = 'matched' | 'conflict' | 'missing_in_repo' | 'needs_review';
+
+export interface ReproducibilityValue {
+  value: string;
+  excerpt: string;
+}
+
+export interface ReproducibilityFinding {
+  field: string;
+  label: string;
+  status: ReproducibilityStatus;
+  explanation: string;
+  paper_values: ReproducibilityValue[];
+  repository_values: ReproducibilityValue[];
+}
+
+export interface ReproducibilityAudit {
+  audit_id: string;
+  audit_type: string;
+  execution_performed: boolean;
+  paper_signal_count: number;
+  paper: { document_id: string; title: string; filename?: string };
+  repository: {
+    name: string;
+    description: string;
+    default_branch: string;
+    url: string;
+    html_url: string;
+  };
+  inspected_files: string[];
+  tree_truncated: boolean;
+  summary: {
+    matched: number;
+    conflict: number;
+    missing_in_repo: number;
+    needs_review: number;
+  };
+  findings: ReproducibilityFinding[];
+  limitations: string[];
+}
+
+export async function runReproducibilityAudit(
+  documentId: string,
+  repositoryUrl: string
+): Promise<ReproducibilityAudit> {
+  const response = await fetch(BASE_URL + '/reproducibility/audit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ document_id: documentId, repository_url: repositoryUrl }),
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ detail: 'Reproducibility audit failed' }));
+    throw new Error(error.detail || 'Reproducibility audit failed');
+  }
+  return response.json();
+}
