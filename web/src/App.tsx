@@ -8,6 +8,7 @@ import { LiteratureReviewView } from './components/LiteratureReviewView';
 import { WriterView } from './components/WriterView';
 import { ReferenceManagerView } from './components/ReferenceManagerView';
 import { ResearchLibraryView } from './components/ResearchLibraryView';
+import { ReproducibilityTwinView } from './components/ReproducibilityTwinView';
 import { checkBackendHealth } from './api';
 
 export function App() {
@@ -89,6 +90,10 @@ export function App() {
           {currentView === 'writer' && <WriterView />}
 
           {currentView === 'references' && <ReferenceManagerView />}
+
+          {currentView === 'reproducibility' && (
+            <ReproducibilityTwinView onOpenDocumentAnalysis={() => setCurrentView('pdf')} />
+          )}
 
           {currentView === 'research-library' && (
             <ResearchLibraryView
