@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 import aiosqlite
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -76,10 +76,30 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],           # tighten in production
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type"],
 )
+
+from backend.auth import authenticate_request, router as auth_router
+app.include_router(auth_router)
+
+@app.middleware("http")
+async def require_authenticated_user(request: Request, call_next):
+    public_paths = {"/", "/health", "/docs", "/openapi.json", "/redoc"}
+    if request.url.path in public_paths or request.url.path.startswith("/auth/"):
+        return await call_next(request)
+    if not settings.auth_required:
+        request.state.user = {"id": "test-user", "email": "test@example.test", "full_name": "Test User"}
+        return await call_next(request)
+    user = await authenticate_request(request)
+    if not user:
+        from fastapi.responses import JSONResponse
+        return JSONResponse(status_code=401, content={"detail": "Please sign in to continue."})
+    request.state.user = user
+    return await call_next(request)
+
 
 
 # ---------------------------------------------------------------------------
@@ -119,7 +139,7 @@ async def root() -> dict[str, str]:
 
 
 @app.post("/research", response_model=ResearchResponse, tags=["research"])
-async def start_research(req: ResearchRequest) -> ResearchResponse:
+async def start_research(req: ResearchRequest, request: Request) -> ResearchResponse:
     """
     Start a research session.
 
@@ -139,12 +159,14 @@ async def start_research(req: ResearchRequest) -> ResearchResponse:
         result = mock_research_response(req.query)
         session_id = result["session_id"]
         result["created_at"] = datetime.now(timezone.utc).isoformat()
+        result["user_id"] = request.state.user["id"]
+        result["user_id"] = request.state.user["id"]
         _sessions[session_id] = result
 
         # Best-effort persistence to SQLite
         try:
             async with aiosqlite.connect(DB_PATH) as db:
-                await save_session_results(db, session_id=session_id, data=result)
+                await save_session_results(db, session_id=session_id, data=result, user_id=request.state.user["id"])
         except Exception as exc:
             logger.debug("Mock session DB persistence skipped: %s", exc)
 
@@ -191,7 +213,7 @@ async def start_research(req: ResearchRequest) -> ResearchResponse:
             db_conn = await aiosqlite.connect(DB_PATH)
             db_conn.row_factory = aiosqlite.Row
             await create_session_record(
-                db_conn, session_id=session_id, query=req.query, status="running"
+                db_conn, session_id=session_id, query=req.query, status="running", user_id=request.state.user["id"]
             )
         except Exception as exc:
             logger.warning("DB session init skipped: %s", exc)
@@ -253,7 +275,7 @@ async def start_research(req: ResearchRequest) -> ResearchResponse:
         # Persist completed results to SQLite
         try:
             async with aiosqlite.connect(DB_PATH) as db:
-                await save_session_results(db, session_id=session_id, data=result)
+                await save_session_results(db, session_id=session_id, data=result, user_id=request.state.user["id"])
         except Exception as exc:
             logger.warning("DB save for completed session %s failed: %s", session_id, exc)
 
@@ -285,14 +307,14 @@ async def start_research(req: ResearchRequest) -> ResearchResponse:
 
 
 @app.get("/research/{session_id}", tags=["research"])
-async def get_research(session_id: str) -> dict[str, Any]:
+async def get_research(session_id: str, request: Request) -> dict[str, Any]:
     """Retrieve a completed research session by ID."""
     session = _sessions.get(session_id)
-    if session is not None:
+    if session is not None and session.get("user_id") == request.state.user["id"]:
         return session
 
     try:
-        db_session = await fetch_session_from_db(session_id)
+        db_session = await fetch_session_from_db(session_id, user_id=request.state.user["id"])
         if db_session is not None:
             return db_session
     except Exception as exc:
@@ -302,7 +324,7 @@ async def get_research(session_id: str) -> dict[str, Any]:
 
 
 @app.get("/sessions", tags=["research"])
-async def list_sessions() -> dict[str, Any]:
+async def list_sessions(request: Request) -> dict[str, Any]:
     """List persisted research sessions, including sessions from earlier runs."""
     try:
         if DB_PATH.exists():
@@ -320,7 +342,7 @@ async def list_sessions() -> dict[str, Any]:
 
     sessions = [
         {"session_id": key, "query": value.get("query", ""), "status": value.get("status", "unknown")}
-        for key, value in _sessions.items()
+        for key, value in _sessions.items() if value.get("user_id") == request.state.user["id"]
     ]
     return {"count": len(sessions), "sessions": sessions}
 
@@ -359,26 +381,26 @@ async def literature_search(req: LiteratureSearchRequest) -> dict[str, Any]:
 # Citation Manager
 # ---------------------------------------------------------------------------
 @app.get("/citations", tags=["citations"])
-async def get_citations(limit: int = 100) -> dict[str, Any]:
+async def get_citations(request: Request, limit: int = 100) -> dict[str, Any]:
     """List all saved citations."""
     from backend.citation_manager import list_citations
-    citations = await list_citations(limit=limit)
+    citations = await list_citations(limit=limit, user_id=request.state.user["id"])
     return {"count": len(citations), "citations": citations}
 
 
 @app.post("/citations", tags=["citations"])
-async def create_citation(citation: dict[str, Any]) -> dict[str, Any]:
+async def create_citation(citation: dict[str, Any], request: Request) -> dict[str, Any]:
     """Save a citation to the library."""
     from backend.citation_manager import save_citation
-    cid = await save_citation(citation)
+    cid = await save_citation(citation, user_id=request.state.user["id"])
     return {"id": cid, "status": "saved"}
 
 
 @app.delete("/citations/{citation_id}", tags=["citations"])
-async def remove_citation(citation_id: str) -> dict[str, Any]:
+async def remove_citation(citation_id: str, request: Request) -> dict[str, Any]:
     """Delete a citation from the library."""
     from backend.citation_manager import delete_citation
-    deleted = await delete_citation(citation_id)
+    deleted = await delete_citation(citation_id, user_id=request.state.user["id"])
     if not deleted:
         raise HTTPException(status_code=404, detail="Citation not found")
     return {"status": "deleted", "id": citation_id}
@@ -390,7 +412,7 @@ async def remove_citation(citation_id: str) -> dict[str, Any]:
 from fastapi import UploadFile, File  # noqa: E402
 
 @app.post("/pdf/upload", tags=["pdf"])
-async def upload_pdf(file: UploadFile = File(...)) -> dict[str, Any]:
+async def upload_pdf(request: Request, file: UploadFile = File(...)) -> dict[str, Any]:
     """Upload a PDF and extract its text content."""
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=422, detail="Only PDF files are accepted")
@@ -401,7 +423,7 @@ async def upload_pdf(file: UploadFile = File(...)) -> dict[str, Any]:
         raise HTTPException(status_code=413, detail="PDF file too large (max 50 MB)")
     try:
         from backend.pdf_processor import save_pdf_document
-        doc = await save_pdf_document(filename=file.filename, pdf_bytes=pdf_bytes)
+        doc = await save_pdf_document(filename=file.filename, pdf_bytes=pdf_bytes, user_id=request.state.user["id"])
         return doc
     except RuntimeError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -411,10 +433,10 @@ async def upload_pdf(file: UploadFile = File(...)) -> dict[str, Any]:
 
 
 @app.get("/pdf/documents", tags=["pdf"])
-async def list_pdf_docs() -> dict[str, Any]:
+async def list_pdf_docs(request: Request) -> dict[str, Any]:
     """List all uploaded PDF documents."""
     from backend.pdf_processor import list_pdf_documents
-    docs = await list_pdf_documents()
+    docs = await list_pdf_documents(user_id=request.state.user["id"])
     return {"count": len(docs), "documents": docs}
 
 
@@ -424,33 +446,36 @@ class PDFChatRequest(BaseModel):
 
 
 @app.get("/pdf/{doc_id}", tags=["pdf"])
-async def get_pdf_doc(doc_id: str) -> dict[str, Any]:
+async def get_pdf_doc(doc_id: str, request: Request) -> dict[str, Any]:
     """Return extracted text for the selected PDF document."""
     from backend.pdf_processor import get_pdf_document
-    document = await get_pdf_document(doc_id)
+    document = await get_pdf_document(doc_id, user_id=request.state.user["id"])
     if document is None:
         raise HTTPException(status_code=404, detail="PDF document not found")
     return document
 
 
 @app.post("/pdf/{doc_id}/chat", tags=["pdf"])
-async def chat_pdf(doc_id: str, req: PDFChatRequest) -> dict[str, Any]:
+async def chat_pdf(doc_id: str, req: PDFChatRequest, request: Request) -> dict[str, Any]:
     """Chat with a PDF document using AI."""
     use_mock = req.mock if req.mock is not None else settings.mock_mode
     from backend.pdf_processor import chat_with_pdf, get_chat_history, get_pdf_document
     if not req.message.strip():
         raise HTTPException(status_code=422, detail="message must not be empty")
-    if await get_pdf_document(doc_id) is None:
+    if await get_pdf_document(doc_id, user_id=request.state.user["id"]) is None:
         raise HTTPException(status_code=404, detail="PDF document not found")
-    response = await chat_with_pdf(doc_id=doc_id, user_message=req.message.strip(), mock_mode=use_mock)
+    response = await chat_with_pdf(doc_id=doc_id, user_message=req.message.strip(), mock_mode=use_mock, user_id=request.state.user["id"])
     history = await get_chat_history(doc_id, limit=40)
     return {"response": response, "history": history}
 
 
 @app.get("/pdf/{doc_id}/chat", tags=["pdf"])
-async def get_pdf_chat_history(doc_id: str) -> dict[str, Any]:
+async def get_pdf_chat_history(doc_id: str, request: Request) -> dict[str, Any]:
     """Retrieve chat history for a PDF document."""
     from backend.pdf_processor import get_chat_history
+    from backend.pdf_processor import get_pdf_document
+    if await get_pdf_document(doc_id, user_id=request.state.user["id"]) is None:
+        raise HTTPException(status_code=404, detail="PDF document not found")
     history = await get_chat_history(doc_id, limit=40)
     return {"doc_id": doc_id, "history": history}
 
@@ -466,7 +491,7 @@ class LiteratureReviewRequest(BaseModel):
 
 
 @app.post("/literature/review", tags=["literature"])
-async def generate_literature_review(req: LiteratureReviewRequest) -> dict[str, Any]:
+async def generate_literature_review(req: LiteratureReviewRequest, request: Request) -> dict[str, Any]:
     """Generate a structured literature review from a set of papers using Gemini."""
     if not req.topic.strip():
         raise HTTPException(status_code=422, detail="topic must not be empty")
@@ -486,8 +511,8 @@ async def generate_literature_review(req: LiteratureReviewRequest) -> dict[str, 
         async with aiosqlite.connect(DB_PATH) as db:
             import json as _json
             await db.execute(
-                "INSERT INTO literature_reviews (id, topic, paper_ids, review_md) VALUES (?, ?, ?, ?)",
-                (rev_id, req.topic, _json.dumps([p.get("doi", p.get("title", "")) for p in req.papers]), review_md),
+                "INSERT INTO literature_reviews (id, topic, paper_ids, review_md, user_id) VALUES (?, ?, ?, ?, ?)",
+                (rev_id, req.topic, _json.dumps([p.get("doi", p.get("title", "")) for p in req.papers]), review_md, request.state.user["id"]),
             )
             await db.commit()
     except Exception as exc:
@@ -591,7 +616,7 @@ class ReproducibilityAuditRequest(BaseModel):
 
 
 @app.post("/reproducibility/audit", tags=["reproducibility"])
-async def audit_reproducibility(req: ReproducibilityAuditRequest) -> dict[str, Any]:
+async def audit_reproducibility(req: ReproducibilityAuditRequest, request: Request) -> dict[str, Any]:
     """Compare extracted paper methodology against a public GitHub repository.
 
     The repository is inspected through GitHub's API. No repository code is run.
@@ -602,7 +627,7 @@ async def audit_reproducibility(req: ReproducibilityAuditRequest) -> dict[str, A
     from backend.pdf_processor import get_pdf_document
     from backend.reproducibility import RepositoryAuditError, run_reproducibility_audit
 
-    document = await get_pdf_document(req.document_id.strip())
+    document = await get_pdf_document(req.document_id.strip(), user_id=request.state.user["id"])
     if document is None:
         raise HTTPException(status_code=404, detail="PDF document not found")
 

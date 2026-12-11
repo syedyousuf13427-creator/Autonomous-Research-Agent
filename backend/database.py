@@ -69,24 +69,36 @@ async def init_db(db_path: Path | str = DB_PATH) -> None:
             except Exception as exc:
                 logger.warning("Migration 003 skipped or already partially present: %s", exc)
 
+        # Migration 004 — authentication and per-user ownership.
+        async with conn.execute("SELECT 1 FROM schema_migrations WHERE version = '004'") as cursor:
+            applied_004 = await cursor.fetchone()
+        if not applied_004 and Path("migrations/004_auth.sql").exists():
+            ddl_004 = Path("migrations/004_auth.sql").read_text(encoding="utf-8")
+            await conn.executescript(ddl_004)
+            await conn.execute("INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES ('004', ?)", (datetime.now(timezone.utc).isoformat(),))
+            await conn.commit()
+            logger.info("Migration 004 (authentication) applied successfully")
+
 
 async def create_session_record(
     conn: aiosqlite.Connection,
     session_id: str,
     query: str,
     status: str = "running",
+    user_id: str | None = None,
 ) -> None:
     """Insert initial session record so foreign keys in audit_events and evidence_chunks are valid."""
     now_iso = _now()
     await conn.execute(
         """
-        INSERT INTO research_sessions (id, query, status, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO research_sessions (id, query, status, created_at, updated_at, user_id)
+        VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
             status = excluded.status,
-            updated_at = excluded.updated_at
+            updated_at = excluded.updated_at,
+            user_id = COALESCE(research_sessions.user_id, excluded.user_id)
         """,
-        (session_id, query, status, now_iso, now_iso),
+        (session_id, query, status, now_iso, now_iso, user_id),
     )
     await conn.commit()
 
@@ -95,6 +107,7 @@ async def save_session_results(
     conn: aiosqlite.Connection,
     session_id: str,
     data: dict[str, Any],
+    user_id: str | None = None,
 ) -> None:
     """Persist session summary and evidence chunks to the database."""
     now_iso = _now()
@@ -106,8 +119,8 @@ async def save_session_results(
 
     await conn.execute(
         """
-        INSERT INTO research_sessions (id, query, status, subtasks, gaps, report_md, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO research_sessions (id, query, status, subtasks, gaps, report_md, updated_at, user_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
             status = excluded.status,
             subtasks = excluded.subtasks,
@@ -115,7 +128,7 @@ async def save_session_results(
             report_md = excluded.report_md,
             updated_at = excluded.updated_at
         """,
-        (session_id, query, status, subtasks_json, gaps_json, report_md, now_iso),
+        (session_id, query, status, subtasks_json, gaps_json, report_md, now_iso, user_id),
     )
 
     evidence_list = data.get("evidence", [])
@@ -161,6 +174,7 @@ async def save_session_results(
 async def fetch_session_from_db(
     session_id: str,
     db_path: Path | str = DB_PATH,
+    user_id: str | None = None,
 ) -> dict[str, Any] | None:
     """Load a session and its evidence chunks from SQLite."""
     path = Path(db_path)
@@ -170,7 +184,7 @@ async def fetch_session_from_db(
     async with aiosqlite.connect(path) as conn:
         conn.row_factory = aiosqlite.Row
         async with conn.execute(
-            "SELECT * FROM research_sessions WHERE id = ?", (session_id,)
+            "SELECT * FROM research_sessions WHERE id = ? AND (? IS NULL OR user_id = ?)", (session_id, user_id, user_id)
         ) as cursor:
             row = await cursor.fetchone()
             if not row:

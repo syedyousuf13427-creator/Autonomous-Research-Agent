@@ -9,10 +9,13 @@ import { WriterView } from './components/WriterView';
 import { ReferenceManagerView } from './components/ReferenceManagerView';
 import { ResearchLibraryView } from './components/ResearchLibraryView';
 import { ReproducibilityTwinView } from './components/ReproducibilityTwinView';
-import { checkBackendHealth, getBackendMockMode } from './api';
+import { checkBackendHealth, getBackendMockMode, getCurrentUser, logoutUser, type AuthUser } from './api';
+import { AuthPage } from './components/AuthPage';
 
 export function App() {
   const [currentView, setCurrentView] = useState<string>('dashboard');
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
   const [mockMode, setMockMode] = useState<boolean>(false);
   const [backendOnline, setBackendOnline] = useState<boolean>(true);
@@ -22,6 +25,7 @@ export function App() {
 
   useEffect(() => {
     let active = true;
+    void getCurrentUser().then((current) => { if (active) { setUser(current); setAuthLoading(false); } });
     const probe = async () => {
       const ok = await checkBackendHealth();
       if (!active) return;
@@ -48,6 +52,13 @@ export function App() {
     };
   }, []);
 
+  const handleLogout = async () => {
+    try { await logoutUser(); } finally { setUser(null); setCurrentView('dashboard'); }
+  };
+
+  if (authLoading) return <div className="min-h-screen grid place-items-center bg-[#F8FAFC] text-sm text-[#64748B]">Loading your secure workspace…</div>;
+  if (!user) return <AuthPage onAuthenticated={setUser} />;
+
   const showToast = (message: string) => {
     setToastMessage(message);
     window.setTimeout(() => setToastMessage(null), 3000);
@@ -69,6 +80,8 @@ export function App() {
         mockMode={mockMode}
         onToggleMock={() => setMockMode((current) => !current)}
         backendOnline={backendOnline}
+        user={user}
+        onLogout={handleLogout}
       />
 
       <div className="flex-1 flex overflow-hidden">
