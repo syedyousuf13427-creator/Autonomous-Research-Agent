@@ -79,6 +79,73 @@ def extract_text_from_bytes(pdf_bytes: bytes) -> tuple[str, int]:
     )
 
 
+
+def select_relevant_context(
+    text: str,
+    question: str,
+    *,
+    max_chars: int = 15_000,
+    max_chunks: int = 12,
+) -> str:
+    """Select query-relevant passages from the entire extracted document.
+
+    This is a lightweight lexical retriever, not a semantic/vector index. It
+    avoids silently restricting PDF Q&A to the document's opening pages while
+    keeping the prompt bounded. Original paragraph text and order are retained.
+    """
+    if not text.strip() or max_chars <= 0 or max_chunks <= 0:
+        return ""
+
+    stop_words = {
+        "about", "after", "again", "also", "among", "and", "are", "because",
+        "been", "before", "being", "between", "could", "does", "from", "have",
+        "into", "more", "most", "other", "over", "should", "that", "their",
+        "there", "these", "they", "this", "those", "through", "under", "what",
+        "when", "where", "which", "while", "with", "would", "your",
+    }
+    terms = {
+        token.lower()
+        for token in re.findall(r"[A-Za-z0-9][A-Za-z0-9_-]{1,}", question)
+        if token.lower() not in stop_words
+    }
+    paragraphs = [
+        re.sub(r"\s+", " ", part).strip()
+        for part in re.split(r"\n\s*\n+", text)
+        if part.strip()
+    ]
+    if not paragraphs:
+        paragraphs = [re.sub(r"\s+", " ", text).strip()]
+
+    ranked: list[tuple[int, int, str]] = []
+    for index, paragraph in enumerate(paragraphs):
+        words = set(token.lower() for token in re.findall(r"[A-Za-z0-9][A-Za-z0-9_-]{1,}", paragraph))
+        score = len(terms & words)
+        ranked.append((score, index, paragraph))
+
+    # For generic questions, preserve document order instead of selecting
+    # arbitrary passages. Otherwise rank by overlap and restore source order.
+    if not terms or max((item[0] for item in ranked), default=0) == 0:
+        selected = ranked[:max_chunks]
+    else:
+        selected = sorted(
+            sorted(ranked, key=lambda item: (-item[0], item[1]))[:max_chunks],
+            key=lambda item: item[1],
+        )
+
+    output: list[str] = []
+    used = 0
+    for _, index, paragraph in selected:
+        passage = f"[Passage {index + 1}] {paragraph}"
+        remaining = max_chars - used
+        if remaining <= 0:
+            break
+        if len(passage) > remaining:
+            passage = passage[:remaining].rsplit(" ", 1)[0]
+        if passage:
+            output.append(passage)
+            used += len(passage) + 2
+    return "\n\n".join(output)
+
 def _extract_abstract(text: str) -> str:
     """Heuristically extract the abstract from extracted PDF text."""
     patterns = [
@@ -268,8 +335,8 @@ async def chat_with_pdf(
         return "Document not found. Please upload it again."
 
     full_text = doc.get("full_text", "")
-    # Truncate to fit within context: use first 15 000 chars
-    context = full_text[:15_000]
+    # Retrieve relevant passages across the complete extracted document.
+    context = select_relevant_context(full_text, user_message, max_chars=15_000)
     history = await get_chat_history(doc_id, limit=10, db_path=db_path)
 
     if mock_mode:
@@ -301,7 +368,7 @@ async def chat_with_pdf(
             f"You are an expert research assistant helping to analyse an academic PDF.\n\n"
             f"Document title: {doc['title']}\n"
             f"Authors: {', '.join(doc.get('authors', []))}\n\n"
-            f"Document content (first 15 000 chars):\n{context}\n\n"
+            f"Retrieved document passages (lexical relevance; passage IDs refer to extracted-text order):\n{context}\n\n"
             f"Answer questions about this document clearly and concisely. "
             f"If the answer is not in the document, say so. "
             f"Cite specific sections or quotes where relevant."
