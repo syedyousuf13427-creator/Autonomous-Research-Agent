@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     # Web search — optional at startup; required when MOCK_MODE=false
     tavily_api_key: str = ""
     serper_api_key: str = ""               # fallback search provider
+    github_token: str = ""                 # optional token for public repository audit rate limits
 
     # Mock mode — skip real API calls when True
     mock_mode: bool = True
