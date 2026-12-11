@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import os
 import re
 import uuid
 from dataclasses import dataclass
@@ -15,6 +14,8 @@ from typing import Any
 from urllib.parse import quote, urlparse
 
 import httpx
+
+from backend.config import settings
 
 
 GITHUB_API = "https://api.github.com"
@@ -187,7 +188,7 @@ async def fetch_repository_snapshot(
         "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "AutonomousResearchAgent-ReproducibilityTwin",
     }
-    token = os.getenv("GITHUB_TOKEN", "").strip()
+    token = settings.github_token.strip()
     if token:
         headers["Authorization"] = f"Bearer {token}"
 
