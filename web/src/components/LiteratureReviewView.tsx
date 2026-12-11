@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ListChecks,
   Sparkles,
@@ -9,7 +9,7 @@ import {
   CheckCircle2,
   AlertTriangle,
 } from 'lucide-react';
-import { generateLiteratureReview } from '../api';
+import { Citation, generateLiteratureReview, getCitations } from '../api';
 
 interface LiteratureReviewViewProps {
   mockMode: boolean;
@@ -22,37 +22,43 @@ export const LiteratureReviewView: React.FC<LiteratureReviewViewProps> = ({ mock
   const [reviewResult, setReviewResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [references, setReferences] = useState<Citation[]>([]);
+  const [selectedPaperIds, setSelectedPaperIds] = useState<string[]>([]);
+  const [loadingReferences, setLoadingReferences] = useState(true);
 
-  const selectedPapers = [
-    {
-      title: 'Attention Is All You Need',
-      authors: ['Ashish Vaswani', 'Noam Shazeer', 'Niki Parmar'],
-      year: 2017,
-      abstract: 'We propose the Transformer, a model architecture eschewing recurrence and instead relying entirely on an attention mechanism to draw global dependencies.',
-    },
-    {
-      title: 'BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding',
-      authors: ['Jacob Devlin', 'Ming-Wei Chang', 'Kenton Lee'],
-      year: 2019,
-      abstract: 'BERT is designed to pre-train deep bidirectional representations from unlabeled text by jointly conditioning on both left and right context in all layers.',
-    },
-    {
-      title: 'Language Models are Few-Shot Learners',
-      authors: ['Tom B. Brown', 'Benjamin Mann', 'Nick Ryder'],
-      year: 2020,
-      abstract: 'We demonstrate that scaling up language models greatly improves task-agnostic, few-shot performance, achieving strong results on translation and question answering.',
-    },
-    {
-      title: 'Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks',
-      authors: ['Patrick Lewis', 'Ethan Perez', 'Aleksandra Piktus'],
-      year: 2020,
-      abstract: 'We explore a general-purpose fine-tuning recipe for retrieval-augmented generation (RAG) models which combine parametric and non-parametric memory.',
-    },
-  ];
+  useEffect(() => {
+    let active = true;
+    getCitations()
+      .then((items) => {
+        if (!active) return;
+        setReferences(items);
+        setSelectedPaperIds(items.map((paper) => paper.id));
+      })
+      .catch((err: any) => {
+        if (active) setError(err.message || 'Could not load saved references');
+      })
+      .finally(() => {
+        if (active) setLoadingReferences(false);
+      });
+    return () => { active = false; };
+  }, []);
+
+  const selectedPapers = references
+    .filter((paper) => selectedPaperIds.includes(paper.id))
+    .map((paper) => ({
+      title: paper.title,
+      authors: paper.authors || [],
+      year: paper.year,
+      abstract: paper.abstract || '',
+    }));
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!topic.trim()) return;
+    if (selectedPapers.length === 0) {
+      setError('Select at least one saved reference before generating a review.');
+      return;
+    }
 
     setLoading(true);
     setError(null);
@@ -138,23 +144,49 @@ export const LiteratureReviewView: React.FC<LiteratureReviewViewProps> = ({ mock
             ))}
           </div>
 
-          {/* Selected Papers Preview */}
+          {/* Papers selected from the user's saved reference library */}
           <div className="pt-2">
             <div className="text-xs font-semibold uppercase tracking-wider text-[#78716C] dark:text-[#A8A29E] mb-2 flex items-center justify-between">
-              <span>Included Papers in Synthesis ({selectedPapers.length})</span>
-              <span className="text-emerald-600 font-normal">All 4 papers loaded from active project</span>
+              <span>Saved references ({references.length}) · Selected ({selectedPapers.length})</span>
+              <button
+                type="button"
+                onClick={() => setSelectedPaperIds(references.map((paper) => paper.id))}
+                disabled={references.length === 0}
+                className="text-[#FD7C47] disabled:opacity-40"
+              >
+                Select all
+              </button>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-              {selectedPapers.map((p, i) => (
-                <div key={i} className="p-2.5 rounded-xl bg-[#FAF9F8] dark:bg-[#171412] border border-[#E8E5E1] dark:border-[#2C2723] flex items-start gap-2">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
-                  <div className="truncate">
-                    <div className="font-medium text-[#1C1917] dark:text-[#FAF9F8] truncate">{p.title}</div>
-                    <div className="text-[10px] text-[#A8A29E]">{p.authors[0]} et al. ({p.year})</div>
-                  </div>
-                </div>
-              ))}
-            </div>
+            {loadingReferences ? (
+              <p className="text-xs text-[#78716C]">Loading your saved references…</p>
+            ) : references.length === 0 ? (
+              <p className="text-xs text-[#78716C] dark:text-[#A8A29E] rounded-xl border border-dashed border-[#D6D3D1] p-4">
+                Your reference library is empty. Save papers from Paper Discovery or add them in Reference Manager, then return here to select them.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                {references.map((paper) => (
+                  <label key={paper.id} className="p-2.5 rounded-xl bg-[#FAF9F8] dark:bg-[#171412] border border-[#E8E5E1] dark:border-[#2C2723] flex items-start gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={selectedPaperIds.includes(paper.id)}
+                      onChange={(event) => setSelectedPaperIds((current) =>
+                        event.target.checked
+                          ? [...current, paper.id]
+                          : current.filter((id) => id !== paper.id)
+                      )}
+                      className="mt-0.5 accent-[#FD7C47]"
+                    />
+                    <span className="min-w-0">
+                      <span className="block font-medium text-[#1C1917] dark:text-[#FAF9F8] truncate">{paper.title}</span>
+                      <span className="block text-[10px] text-[#A8A29E] truncate">
+                        {(paper.authors || []).join(', ') || 'Author unknown'}{paper.year ? ` · ${paper.year}` : ''}
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            )}
           </div>
 
           <button
