@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, FileSearch, Library, ListChecks, Sparkles } from 'lucide-react';
+import { ArrowRight, FileSearch, Library, ListChecks, Microscope, Sparkles } from 'lucide-react';
 
 interface LandingPageProps {
   onNavigate: (view: string) => void;
