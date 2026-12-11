@@ -43,9 +43,9 @@ export const WriterView: React.FC = () => {
   const fullText = useMemo(() => [
     `# ${docTitle.trim() || 'Untitled research draft'}`,
     ...(['abstract', 'intro', 'method', 'discussion'] as Section[]).map(
-      (key) => `## ${sectionLabels[key]}\\n\\n${content[key]}`,
+      (key) => `## ${sectionLabels[key]}\n\n${content[key]}`,
     ),
-  ].join('\\n\\n'), [docTitle, content]);
+  ].join('\n\n'), [docTitle, content]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
