@@ -39,7 +39,7 @@ export const AuthPage: React.FC<Props> = ({ onAuthenticated }) => {
   };
 
   const title = mode === 'login' ? 'Welcome back' : mode === 'register' ? 'Create your account' : mode === 'forgot' ? 'Reset your password' : 'Choose a new password';
-  const subtitle = mode === 'login' ? 'Sign in to continue your research.' : mode === 'register' ? 'Create a secure workspace for your research.' : mode === 'forgot' ? 'We’ll email you a secure reset link if the account exists.' : 'Enter and confirm your new password.';
+  const subtitle = mode === 'login' ? 'Sign in to continue your research.' : mode === 'register' ? 'Create a secure workspace for your research.' : mode === 'forgot' ? 'We’ll send a secure reset link if email delivery is configured on the server.' : 'Enter and confirm your new password.';
   const passwordMode = mode === 'login' || mode === 'register' || mode === 'reset';
 
   return <div className="min-h-screen bg-[#F7F8FA] flex items-center justify-center px-4 py-10">
