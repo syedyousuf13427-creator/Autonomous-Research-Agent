@@ -75,6 +75,7 @@ export interface PDFDocument {
   abstract?: string;
   page_count: number;
   created_at?: string;
+  full_text?: string;
 }
 
 export interface ChatMessage {
@@ -94,6 +95,17 @@ export async function checkBackendHealth(): Promise<boolean> {
     return res.ok;
   } catch {
     return false;
+  }
+}
+
+export async function getBackendMockMode(): Promise<boolean | null> {
+  try {
+    const res = await fetch(`${BASE_URL}/health`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    return typeof data.mock_mode === "boolean" ? data.mock_mode : null;
+  } catch {
+    return null;
   }
 }
 
@@ -191,6 +203,15 @@ export async function uploadPDF(file: File): Promise<PDFDocument> {
   return res.json();
 }
 
+export async function getPDFDocument(docId: string): Promise<PDFDocument> {
+  const res = await fetch(`${BASE_URL}/pdf/${docId}`);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Could not load PDF document" }));
+    throw new Error(err.detail || "Could not load PDF document");
+  }
+  return res.json();
+}
+
 export async function listPDFDocuments(): Promise<PDFDocument[]> {
   try {
     const res = await fetch(`${BASE_URL}/pdf/documents`);
@@ -241,4 +262,62 @@ export async function generateLiteratureReview(
     throw new Error(err.detail || 'Review synthesis failed');
   }
   return res.json();
+}
+
+
+export type ReproducibilityStatus = 'matched' | 'conflict' | 'missing_in_repo' | 'needs_review';
+
+export interface ReproducibilityValue {
+  value: string;
+  excerpt: string;
+}
+
+export interface ReproducibilityFinding {
+  field: string;
+  label: string;
+  status: ReproducibilityStatus;
+  explanation: string;
+  paper_values: ReproducibilityValue[];
+  repository_values: ReproducibilityValue[];
+}
+
+export interface ReproducibilityAudit {
+  audit_id: string;
+  audit_type: string;
+  execution_performed: boolean;
+  paper_signal_count: number;
+  paper: { document_id: string; title: string; filename?: string };
+  repository: {
+    name: string;
+    description: string;
+    default_branch: string;
+    url: string;
+    html_url: string;
+  };
+  inspected_files: string[];
+  tree_truncated: boolean;
+  summary: {
+    matched: number;
+    conflict: number;
+    missing_in_repo: number;
+    needs_review: number;
+  };
+  findings: ReproducibilityFinding[];
+  limitations: string[];
+}
+
+export async function runReproducibilityAudit(
+  documentId: string,
+  repositoryUrl: string
+): Promise<ReproducibilityAudit> {
+  const response = await fetch(BASE_URL + '/reproducibility/audit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ document_id: documentId, repository_url: repositoryUrl }),
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ detail: 'Reproducibility audit failed' }));
+    throw new Error(error.detail || 'Reproducibility audit failed');
+  }
+  return response.json();
 }

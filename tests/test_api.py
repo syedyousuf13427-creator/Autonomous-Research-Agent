@@ -4,14 +4,19 @@ Integration tests for FastAPI endpoints in mock mode.
 """
 from __future__ import annotations
 
+import aiosqlite
 import httpx
 import pytest
+
+from backend.database import DB_PATH
 
 
 async def test_health_check(async_client: httpx.AsyncClient):
     resp = await async_client.get("/health")
     assert resp.status_code == 200
-    assert resp.json() == {"status": "ok"}
+    data = resp.json()
+    assert data["status"] == "ok"
+    assert isinstance(data["mock_mode"], bool)
 
 
 async def test_root_endpoint(async_client: httpx.AsyncClient):
@@ -89,7 +94,13 @@ async def test_get_research_session_not_found(async_client: httpx.AsyncClient):
 
 
 async def test_list_sessions(async_client: httpx.AsyncClient):
-    # Initially empty due to autouse clear fixture
+    # Isolate this test from sessions created by earlier endpoint tests.
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("DELETE FROM evidence_chunks")
+        await db.execute("DELETE FROM research_sessions")
+        await db.commit()
+
+    # Initially empty due to isolated database and autouse memory fixture.
     empty_resp = await async_client.get("/sessions")
     assert empty_resp.status_code == 200
     assert empty_resp.json() == {"count": 0, "sessions": []}
@@ -97,6 +108,10 @@ async def test_list_sessions(async_client: httpx.AsyncClient):
     # Create two sessions
     await async_client.post("/research", json={"query": "Topic A"})
     await async_client.post("/research", json={"query": "Topic B"})
+
+    # Verify the library reads durable records, not only the process cache.
+    from backend.main import _sessions
+    _sessions.clear()
 
     list_resp = await async_client.get("/sessions")
     assert list_resp.status_code == 200

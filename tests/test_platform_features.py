@@ -69,6 +69,22 @@ async def test_literature_search_mock_success(async_client: httpx.AsyncClient):
     assert "url" in paper
 
 
+async def test_live_literature_search_never_returns_mock_fallback(monkeypatch):
+    """Live provider failures must not be disguised as real paper results."""
+    import backend.literature_search as literature
+
+    async def no_results(*args, **kwargs):
+        return []
+
+    monkeypatch.setattr(literature, "_search_semantic_scholar", no_results)
+    monkeypatch.setattr(literature, "_search_arxiv", no_results)
+    monkeypatch.setattr(literature, "_search_crossref", no_results)
+    monkeypatch.setattr(literature, "_search_openalex", no_results)
+
+    results = await literature.search_papers("a query with no live results", mock_mode=False)
+    assert results == []
+
+
 async def test_literature_search_empty_query_raises_validation_error(
     async_client: httpx.AsyncClient,
 ):
@@ -192,13 +208,18 @@ async def test_pdf_upload_and_chat(
     assert doc["page_count"] == 1
     assert "sequence transduction" in doc.get("abstract", "") or len(doc.get("abstract", "")) > 20
 
-    # 2. List documents
+    # 2. Retrieve the actual extracted document text.
+    detail_resp = await async_client.get(f"/pdf/{doc_id}")
+    assert detail_resp.status_code == 200
+    assert len(detail_resp.json().get("full_text", "")) > 20
+
+    # 3. List documents
     docs_resp = await async_client.get("/pdf/documents")
     assert docs_resp.status_code == 200
     docs = docs_resp.json()["documents"]
     assert any(d["id"] == doc_id for d in docs)
 
-    # 3. Chat with PDF document (mock mode)
+    # 4. Chat with PDF document (mock mode)
     chat_payload = {
         "message": "What is the primary contribution of this paper?",
         "mock": True,
@@ -208,10 +229,11 @@ async def test_pdf_upload_and_chat(
     chat_data = chat_resp.json()
     assert "response" in chat_data
     assert len(chat_data["response"]) > 0
+    assert "mock mode" in chat_data["response"].lower()
     assert "history" in chat_data
     assert len(chat_data["history"]) >= 2  # user + assistant
 
-    # 4. Retrieve chat history directly
+    # 5. Retrieve chat history directly
     hist_resp = await async_client.get(f"/pdf/{doc_id}/chat")
     assert hist_resp.status_code == 200
     assert len(hist_resp.json()["history"]) >= 2
@@ -256,8 +278,9 @@ async def test_literature_review_generator_mock(async_client: httpx.AsyncClient)
     data = resp.json()
     assert data["topic"] == payload["topic"]
     assert "review_md" in data
-    assert "# Literature Review:" in data["review_md"]
-    assert "Key Themes" in data["review_md"] or "Synthesis" in data["review_md"]
+    assert "# Literature Review Evidence Inventory:" in data["review_md"]
+    assert "Suggested organization" in data["review_md"]
+    assert "Mock-mode notice" in data["review_md"]
     assert "Attention Is All You Need" in data["review_md"]
 
 
@@ -276,3 +299,31 @@ async def test_literature_review_validation_errors(async_client: httpx.AsyncClie
         json={"topic": "Transformers", "papers": [], "mock": True},
     )
     assert resp2.status_code == 422
+
+
+async def test_pdf_upload_rejects_invalid_pdf_bytes(async_client: httpx.AsyncClient):
+    """A .pdf filename must not allow arbitrary non-PDF bytes."""
+    files = {"file": ("not-really.pdf", io.BytesIO(b"not a PDF"), "application/pdf")}
+    response = await async_client.post("/pdf/upload", files=files)
+    assert response.status_code == 422
+    assert "valid PDF" in response.json()["detail"]
+
+
+async def test_pdf_chat_unknown_document_returns_404(async_client: httpx.AsyncClient):
+    """Unknown document IDs should be reported as a client-visible 404."""
+    response = await async_client.post(
+        "/pdf/does-not-exist/chat",
+        json={"message": "Summarise this paper", "mock": True},
+    )
+    assert response.status_code == 404
+    assert response.json()["detail"] == "PDF document not found"
+
+
+async def test_pdf_chat_rejects_blank_message(async_client: httpx.AsyncClient):
+    """Whitespace-only questions must not be sent to the model."""
+    response = await async_client.post(
+        "/pdf/does-not-exist/chat",
+        json={"message": "   ", "mock": True},
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == "message must not be empty"

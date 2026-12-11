@@ -22,7 +22,7 @@ from typing import Any
 import aiosqlite
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from backend.config import settings
 from backend.database import (
@@ -108,9 +108,9 @@ class ResearchResponse(BaseModel):
 # Routes
 # ---------------------------------------------------------------------------
 @app.get("/health", tags=["meta"])
-async def health() -> dict[str, str]:
-    """Liveness probe — returns immediately without touching the DB."""
-    return {"status": "ok"}
+async def health() -> dict[str, Any]:
+    """Liveness and frontend configuration probe."""
+    return {"status": "ok", "mock_mode": settings.mock_mode}
 
 
 @app.get("/", tags=["meta"])
@@ -303,14 +303,26 @@ async def get_research(session_id: str) -> dict[str, Any]:
 
 @app.get("/sessions", tags=["research"])
 async def list_sessions() -> dict[str, Any]:
-    """List all in-memory sessions."""
-    return {
-        "count": len(_sessions),
-        "sessions": [
-            {"session_id": k, "query": v["query"], "status": v["status"]}
-            for k, v in _sessions.items()
-        ],
-    }
+    """List persisted research sessions, including sessions from earlier runs."""
+    try:
+        if DB_PATH.exists():
+            async with aiosqlite.connect(DB_PATH) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    """SELECT id AS session_id, query, status, created_at, updated_at
+                       FROM research_sessions ORDER BY created_at DESC LIMIT 100"""
+                ) as cursor:
+                    rows = await cursor.fetchall()
+            sessions = [dict(row) for row in rows]
+            return {"count": len(sessions), "sessions": sessions}
+    except Exception as exc:
+        logger.warning("Could not list persisted research sessions: %s", exc)
+
+    sessions = [
+        {"session_id": key, "query": value.get("query", ""), "status": value.get("status", "unknown")}
+        for key, value in _sessions.items()
+    ]
+    return {"count": len(sessions), "sessions": sessions}
 
 
 # ---------------------------------------------------------------------------
@@ -318,7 +330,7 @@ async def list_sessions() -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 class LiteratureSearchRequest(BaseModel):
     query: str
-    limit: int = 20
+    limit: int = Field(default=20, ge=1, le=100)
     mock: bool | None = None
     sources: list[str] | None = None  # ["semantic_scholar", "arxiv", "crossref", "openalex"]
 
@@ -383,6 +395,8 @@ async def upload_pdf(file: UploadFile = File(...)) -> dict[str, Any]:
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=422, detail="Only PDF files are accepted")
     pdf_bytes = await file.read()
+    if not pdf_bytes.startswith(b"%PDF-"):
+        raise HTTPException(status_code=422, detail="Uploaded file is not a valid PDF document")
     if len(pdf_bytes) > 50 * 1024 * 1024:  # 50 MB limit
         raise HTTPException(status_code=413, detail="PDF file too large (max 50 MB)")
     try:
@@ -405,16 +419,30 @@ async def list_pdf_docs() -> dict[str, Any]:
 
 
 class PDFChatRequest(BaseModel):
-    message: str
+    message: str = Field(min_length=1, max_length=8000)
     mock: bool | None = None
+
+
+@app.get("/pdf/{doc_id}", tags=["pdf"])
+async def get_pdf_doc(doc_id: str) -> dict[str, Any]:
+    """Return extracted text for the selected PDF document."""
+    from backend.pdf_processor import get_pdf_document
+    document = await get_pdf_document(doc_id)
+    if document is None:
+        raise HTTPException(status_code=404, detail="PDF document not found")
+    return document
 
 
 @app.post("/pdf/{doc_id}/chat", tags=["pdf"])
 async def chat_pdf(doc_id: str, req: PDFChatRequest) -> dict[str, Any]:
     """Chat with a PDF document using AI."""
     use_mock = req.mock if req.mock is not None else settings.mock_mode
-    from backend.pdf_processor import chat_with_pdf, get_chat_history
-    response = await chat_with_pdf(doc_id=doc_id, user_message=req.message, mock_mode=use_mock)
+    from backend.pdf_processor import chat_with_pdf, get_chat_history, get_pdf_document
+    if not req.message.strip():
+        raise HTTPException(status_code=422, detail="message must not be empty")
+    if await get_pdf_document(doc_id) is None:
+        raise HTTPException(status_code=404, detail="PDF document not found")
+    response = await chat_with_pdf(doc_id=doc_id, user_message=req.message.strip(), mock_mode=use_mock)
     history = await get_chat_history(doc_id, limit=40)
     return {"response": response, "history": history}
 
@@ -448,7 +476,7 @@ async def generate_literature_review(req: LiteratureReviewRequest) -> dict[str, 
     use_mock = req.mock if req.mock is not None else settings.mock_mode
 
     if use_mock:
-        review_md = _mock_literature_review(req.topic, req.papers)
+        review_md = _mock_literature_review(req.topic, req.papers, req.style)
     else:
         review_md = await _generate_review_with_gemini(req.topic, req.papers, req.style)
 
@@ -468,63 +496,43 @@ async def generate_literature_review(req: LiteratureReviewRequest) -> dict[str, 
     return {"id": rev_id, "topic": req.topic, "review_md": review_md}
 
 
-def _mock_literature_review(topic: str, papers: list[dict[str, Any]]) -> str:
-    """Generate a deterministic mock literature review."""
-    paper_list = "\n".join(
-        f"- **{p.get('title', 'Untitled')}** ({p.get('year', 'n.d.')}) — {(p.get('abstract', ''))[:120]}…"
-        for p in papers[:6]
-    )
-    return f"""# Literature Review: {topic}
+def _mock_literature_review(
+    topic: str,
+    papers: list[dict[str, Any]],
+    style: str = "thematic",
+) -> str:
+    """Return a transparent evidence inventory instead of fabricated synthesis."""
+    paper_sections = []
+    for index, paper in enumerate(papers, start=1):
+        authors = ", ".join(paper.get("authors", [])) or "Authors not supplied"
+        abstract = (paper.get("abstract") or "").strip()
+        paper_sections.append(
+            f"### {index}. {paper.get('title', 'Untitled')}\n"
+            f"**Authors:** {authors}\n"
+            f"**Year:** {paper.get('year') or 'Not supplied'}\n"
+            f"**Venue:** {paper.get('venue') or 'Not supplied'}\n\n"
+            f"**Abstract supplied:** {abstract if abstract else 'No abstract was supplied.'}"
+        )
 
-## Abstract
+    guidance = {
+        "thematic": "Group the selected papers by recurring research questions, methods, and findings.",
+        "chronological": "Arrange the selected papers by publication year and explain how the work develops over time.",
+        "methodological": "Compare the selected papers' datasets, methods, evaluation protocols, and limitations.",
+    }.get(style, "Organize the selected papers and compare their evidence.")
 
-This literature review synthesises {len(papers)} recent papers on the topic of *{topic}*,
-identifying key themes, methodological approaches, and research gaps.
-
-## 1. Introduction
-
-The field of {topic} has seen significant advancements in recent years.
-Scholars have approached this area from multiple disciplinary perspectives,
-contributing a rich body of evidence that this review aims to synthesise.
-
-## 2. Reviewed Papers
-
-{paper_list}
-
-## 3. Key Themes
-
-### 3.1 Methodological Innovations
-Across the reviewed literature, a consistent emphasis on empirical validation
-and rigorous experimental design is evident. Authors demonstrate an increasing
-preference for large-scale benchmark evaluation.
-
-### 3.2 Theoretical Frameworks
-Multiple theoretical lenses have been applied, with transformer-based architectures
-and attention mechanisms dominating recent contributions.
-
-### 3.3 Research Gaps
-Despite substantial progress, several gaps remain: limited cross-domain
-generalisation, lack of interpretable reasoning traces, and insufficient
-evaluation on out-of-distribution tasks.
-
-## 4. Synthesis
-
-The convergence of large-scale pre-training with structured retrieval mechanisms
-represents the most promising current direction. Future work should address
-robustness, efficiency, and real-world deployment constraints.
-
-## 5. Conclusion
-
-This review demonstrates that {topic} is a rapidly maturing field with growing
-methodological consensus. The papers surveyed suggest strong momentum toward
-more robust, interpretable, and scalable solutions.
-
-## References
-
-""" + "\n".join(
-        f"[{i+1}] {p.get('authors', ['Unknown'])[0] if p.get('authors') else 'Unknown'} "
-        f"et al. ({p.get('year', 'n.d.')}). {p.get('title', 'Untitled')}. {p.get('venue', '')}."
-        for i, p in enumerate(papers[:8])
+    return (
+        f"# Literature Review Evidence Inventory: {topic}\n\n"
+        "## Mock-mode notice\n\n"
+        "This is an evidence inventory, not an AI-generated literature review. "
+        "Mock mode does not infer findings, agreement, contradictions, or research gaps. "
+        "Only the metadata and abstracts supplied with the selected references are shown.\n\n"
+        f"## Selected papers ({len(papers)})\n\n"
+        + "\n\n".join(paper_sections)
+        + "\n\n## Suggested organization\n\n"
+        + f"**{style.title()} approach:** {guidance}\n\n"
+        + "## Analysis still required\n\n"
+        "A real synthesis should compare claims against the full papers, verify methods and results, "
+        "and cite the exact supporting passages. Run with a configured live model to request that analysis.\n"
     )
 
 
@@ -572,3 +580,55 @@ Use academic prose. Cite papers as [1], [2], etc. Be specific about findings."""
         ),
     )
     return response.text or "Literature review generation failed."
+
+
+# ---------------------------------------------------------------------------
+# Research Reproducibility Twin
+# ---------------------------------------------------------------------------
+class ReproducibilityAuditRequest(BaseModel):
+    document_id: str = Field(min_length=1, max_length=80)
+    repository_url: str = Field(min_length=10, max_length=500)
+
+
+@app.post("/reproducibility/audit", tags=["reproducibility"])
+async def audit_reproducibility(req: ReproducibilityAuditRequest) -> dict[str, Any]:
+    """Compare extracted paper methodology against a public GitHub repository.
+
+    The repository is inspected through GitHub's API. No repository code is run.
+    """
+    if not req.document_id.strip() or not req.repository_url.strip():
+        raise HTTPException(status_code=422, detail="A PDF document and GitHub repository URL are required")
+
+    from backend.pdf_processor import get_pdf_document
+    from backend.reproducibility import RepositoryAuditError, run_reproducibility_audit
+
+    document = await get_pdf_document(req.document_id.strip())
+    if document is None:
+        raise HTTPException(status_code=404, detail="PDF document not found")
+
+    try:
+        result = await run_reproducibility_audit(
+            paper_text=document.get("full_text", ""),
+            repository_url=req.repository_url.strip(),
+        )
+        result["paper"] = {
+            "document_id": document["id"],
+            "title": document.get("title") or document.get("filename") or "Uploaded paper",
+            "filename": document.get("filename"),
+        }
+        return result
+    except RepositoryAuditError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        from httpx import HTTPError
+        if isinstance(exc, HTTPError):
+            logger.warning("GitHub request failed during reproducibility audit: %s", exc)
+            raise HTTPException(
+                status_code=502,
+                detail="Could not reach GitHub. Check your connection and try again.",
+            ) from exc
+        logger.exception("Reproducibility audit failed: %s", exc)
+        raise HTTPException(
+            status_code=500,
+            detail="The reproducibility audit could not be completed.",
+        ) from exc

@@ -13,7 +13,7 @@ import {
   ChevronRight,
   Quote,
 } from 'lucide-react';
-import { PDFDocument, ChatMessage, uploadPDF, listPDFDocuments, chatWithPDF, getPDFChatHistory } from '../api';
+import { PDFDocument, ChatMessage, uploadPDF, listPDFDocuments, getPDFDocument, chatWithPDF, getPDFChatHistory } from '../api';
 
 interface PDFChatViewProps {
   mockMode: boolean;
@@ -31,14 +31,20 @@ export const PDFChatView: React.FC<PDFChatViewProps> = ({ mockMode, preselectedT
 
   useEffect(() => {
     loadDocs();
-  }, []);
+  }, [preselectedTitle]);
 
   const loadDocs = async () => {
     try {
       const docs = await listPDFDocuments();
       setDocuments(docs);
-      if (docs.length > 0 && !activeDoc) {
-        selectDoc(docs[0]);
+      if (docs.length > 0) {
+        const matchingDoc = preselectedTitle
+          ? docs.find((doc) => (doc.title || doc.filename).toLowerCase().includes(preselectedTitle.toLowerCase()))
+          : undefined;
+        const chosenDoc = matchingDoc || (!preselectedTitle
+          ? (activeDoc ? docs.find((doc) => doc.id === activeDoc.id) : undefined) || docs[0]
+          : undefined);
+        if (chosenDoc) await selectDoc(chosenDoc);
       }
     } catch (e) {
       console.error(e);
@@ -47,11 +53,17 @@ export const PDFChatView: React.FC<PDFChatViewProps> = ({ mockMode, preselectedT
 
   const selectDoc = async (doc: PDFDocument) => {
     setActiveDoc(doc);
+    setError(null);
     try {
-      const history = await getPDFChatHistory(doc.id);
+      const [fullDocument, history] = await Promise.all([
+        getPDFDocument(doc.id),
+        getPDFChatHistory(doc.id),
+      ]);
+      setActiveDoc(fullDocument);
       setChatHistory(history);
-    } catch {
+    } catch (err: any) {
       setChatHistory([]);
+      setError(err.message || "Could not load the extracted document text.");
     }
   };
 
@@ -99,6 +111,10 @@ export const PDFChatView: React.FC<PDFChatViewProps> = ({ mockMode, preselectedT
     'What limitations or threats to validity do the authors acknowledge?',
   ];
 
+  const hasPreselectedMatch = Boolean(preselectedTitle && documents.some((doc) =>
+    (doc.title || doc.filename).toLowerCase().includes(preselectedTitle.toLowerCase())
+  ));
+
   return (
     <div className="h-[calc(100vh-8.5rem)] flex flex-col space-y-4">
       
@@ -121,6 +137,12 @@ export const PDFChatView: React.FC<PDFChatViewProps> = ({ mockMode, preselectedT
           <input type="file" accept=".pdf" onChange={handleFileUpload} className="hidden" />
         </label>
       </div>
+
+      {preselectedTitle && !hasPreselectedMatch && !activeDoc && (
+        <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs shrink-0">
+          You selected “{preselectedTitle}”. No matching PDF is uploaded yet. Download the paper PDF from its publisher or repository and upload it here to read and ask questions about it.
+        </div>
+      )}
 
       {error && (
         <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2 shrink-0">
@@ -193,29 +215,20 @@ export const PDFChatView: React.FC<PDFChatViewProps> = ({ mockMode, preselectedT
                   </p>
                 </div>
 
-                {/* Simulated Article Reader Sections */}
-                <div className="space-y-4 text-sm text-[#44403C] dark:text-[#D6D3D1] leading-relaxed">
+                <section className="space-y-3">
                   <h3 className="text-base font-bold text-[#1C1917] dark:text-[#FAF9F8] font-sans">
-                    1. Introduction & Background
+                    Extracted document text
                   </h3>
-                  <p>
-                    Recent breakthroughs in scientific computing have underscored the critical need for verifiable evidence extraction. Rather than relying on black-box generative models that produce hallucinated citations, modern research workflows require deterministic sentence-level grounding.
-                  </p>
-
-                  <h3 className="text-base font-bold text-[#1C1917] dark:text-[#FAF9F8] font-sans">
-                    2. Methodology & Architecture
-                  </h3>
-                  <p>
-                    The framework decomposes inquiries into subtask graphs, executing multi-query retrieval across 200M+ peer-reviewed articles. Extracted claims undergo natural language inference (NLI) classification to detect contradictions and flag evidentiary gaps.
-                  </p>
-
-                  <h3 className="text-base font-bold text-[#1C1917] dark:text-[#FAF9F8] font-sans">
-                    3. Results & Evaluation
-                  </h3>
-                  <p>
-                    Empirical validation indicates an average verification confidence of 94.2%, with full provenance tracing back to verbatim document sentences.
-                  </p>
-                </div>
+                  {activeDoc.full_text?.trim() ? (
+                    <pre className="whitespace-pre-wrap break-words text-sm font-sans text-[#44403C] dark:text-[#D6D3D1] leading-relaxed">
+                      {activeDoc.full_text}
+                    </pre>
+                  ) : (
+                    <p className="text-sm text-[#78716C] dark:text-[#A8A29E]">
+                      No selectable text was extracted from this PDF. It may be a scanned document and require OCR before its contents can be displayed or searched.
+                    </p>
+                  )}
+                </section>
               </div>
             ) : (
               <div className="h-full flex flex-col items-center justify-center text-center p-8 text-[#A8A29E]">
@@ -241,7 +254,7 @@ export const PDFChatView: React.FC<PDFChatViewProps> = ({ mockMode, preselectedT
               </span>
             </div>
             <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-700">
-              Grounded
+              {mockMode ? 'Mock retrieval' : 'AI response'}
             </span>
           </div>
 
@@ -266,7 +279,7 @@ export const PDFChatView: React.FC<PDFChatViewProps> = ({ mockMode, preselectedT
                 <Bot className="w-8 h-8 text-[#FD7C47] mb-2" />
                 <div className="font-semibold text-sm text-[#1C1917] dark:text-[#FAF9F8]">Ask this Paper Anything</div>
                 <p className="text-[11px] mt-1">
-                  Every answer cites exact paragraphs and figures from the document.
+                  Answers use extracted document text. Mock mode displays retrieved passages rather than generating an AI answer.
                 </p>
               </div>
             ) : (

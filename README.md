@@ -1,6 +1,6 @@
 # Autonomous Research Agent
 
-> **Final-Year Engineering Project**: An autonomous, multi-agent research system powered by LangGraph, Google Gemini, and FastAPI/Streamlit that decomposes complex queries, gathers web evidence, verifies factual claims against verbatim passages, and synthesises cited academic reports.
+> **Final-Year Engineering Project**: An autonomous, multi-agent research system powered by LangGraph, Google Gemini, FastAPI and a React/TypeScript workspace. It decomposes complex queries, gathers web evidence, checks factual claims against source passages and synthesises research reports.
 
 ---
 
@@ -67,8 +67,9 @@
    - **Mock Mode (Default)**: Instant, deterministic offline demonstration requiring zero API keys and zero network calls.
    - **Live Mode**: Real-time research orchestrated via Google Gemini (`gemini-3.8-flash`) and Tavily Search API.
 4. **Persistent Session History**: Full research sessions, evidence chunks, and node-level audit trails are stored in SQLite and reloadable from the UI.
-5. **Academic UI Dashboard**: Built with Streamlit, featuring synthesis reports, evidence cards, subtask breakdowns, gap analyses, and Markdown export.
-6. **Automated Quality Benchmark**: Includes an offline-reproducible 10-question evaluation benchmark measuring grounding, source relevance, and coverage.
+5. **Research workspace**: A React/TypeScript interface for academic paper discovery, autonomous investigations, PDF analysis, literature reviews, reference management and research-session history.
+6. **Research Reproducibility Twin**: A read-only, evidence-linked comparison of experimental settings extracted from an uploaded PDF against a bounded set of files in a public GitHub repository. It flags matches, possible conflicts, missing settings and ambiguous configurations. It does not execute repository code or claim to reproduce experiments.
+7. **Automated Quality Benchmark**: Includes an offline-reproducible 10-question evaluation benchmark measuring grounding, source relevance, and coverage.
 
 ---
 
@@ -180,9 +181,9 @@ uvicorn backend.main:app --reload --port 8000
 
 ### Step 2: Start the Web Frontend
 
-You can choose between the flagship modern **PaperGuide-inspired React Platform** or the classic **Streamlit Dashboard**:
+The recommended interface is the focused **React Research Workspace**. The legacy Streamlit dashboard remains available temporarily for compatibility while feature parity is reviewed:
 
-#### Option A: Flagship PaperGuide-Inspired React Platform (Recommended)
+#### Option A: React Research Workspace (Recommended)
 Open a second terminal and run:
 ```bash
 cd web
@@ -190,9 +191,12 @@ npm install
 npm run dev
 ```
 - Web Application will be live at: `http://localhost:3000`
-- Features: Full-featured PaperGuide UI with sticky navigation, Solutions dropdown, collapsible workspace sidebar, split-screen PDF reader & chat with sentence citations, multi-paper data extraction table, PRISMA literature review generator, citation library with APA/MLA/Chicago/BibTeX format switching, AI writer studio, and verification telemetry.
+- Navigation is intentionally limited to Dashboard, Research Workspace (Deep Research + Paper Discovery), Document Analysis, Literature Review, Draft Editor, Reference Library, Research Library, and Reproducibility Twin.
+- The Draft Editor is a local Markdown editor; it does not currently provide AI generation, citation insertion or cloud persistence.
+- Reproducibility Twin compares paper-extracted model, dataset, epoch, batch size, learning rate, optimizer, seed and metric signals with selected README/configuration/training files. Findings include excerpts and file/line references; this is a static heuristic audit, not a reproduction run.
+- Evidence extraction, paper comparison, knowledge graph, collaboration and unsupported analytics were removed from the visible navigation until their underlying workflows are implemented and validated.
 
-#### Option B: Classic Streamlit Dashboard
+#### Option B: Legacy Streamlit Dashboard (Compatibility)
 ```bash
 source .venv/bin/activate
 streamlit run frontend/app.py

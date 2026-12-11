@@ -18,11 +18,14 @@ from backend.main import app, _sessions
 @pytest_asyncio.fixture
 async def async_client() -> AsyncGenerator[httpx.AsyncClient, None]:
     """Async HTTP test client for the FastAPI backend using ASGI transport."""
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app),
-        base_url="http://testserver",
-    ) as client:
-        yield client
+    # ASGITransport does not start FastAPI lifespan automatically. Run it so
+    # the same database migrations used by uvicorn are applied during tests.
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as client:
+            yield client
 
 
 @pytest.fixture(autouse=True)

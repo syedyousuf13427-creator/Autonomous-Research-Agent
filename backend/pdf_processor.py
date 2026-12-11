@@ -79,6 +79,132 @@ def extract_text_from_bytes(pdf_bytes: bytes) -> tuple[str, int]:
     )
 
 
+
+def select_relevant_context(
+    text: str,
+    question: str,
+    *,
+    max_chars: int = 15_000,
+    max_chunks: int = 12,
+) -> str:
+    """Select relevant, bounded passages from the complete extracted document.
+
+    Long paragraphs are split into sentence-sized chunks before ranking so a
+    large opening paragraph cannot consume the entire context window and hide
+    a relevant passage much later in the paper. This remains lexical retrieval,
+    not semantic/vector RAG.
+    """
+    if not text.strip() or max_chars <= 0 or max_chunks <= 0:
+        return ""
+
+    stop_words = {
+        "a", "about", "after", "again", "also", "among", "an", "and", "any",
+        "are", "as", "at", "be", "because", "been", "before", "being",
+        "between", "by", "can", "could", "did", "do", "does", "for", "from",
+        "how", "in", "into", "is", "it", "its", "may", "more", "most", "of",
+        "on", "or", "other", "our", "over", "should", "that", "the", "their",
+        "there", "these", "they", "this", "those", "through", "to", "under",
+        "use", "used", "using", "was", "we", "were", "what", "when", "where",
+        "which", "while", "who", "why", "with", "would", "you", "your",
+    }
+    terms = {
+        token.lower()
+        for token in re.findall(r"[A-Za-z0-9][A-Za-z0-9_-]{1,}", question)
+        if token.lower() not in stop_words
+    }
+
+    paragraphs = [
+        re.sub(r"\s+", " ", part).strip()
+        for part in re.split(r"\n\s*\n+", text)
+        if part.strip()
+    ]
+    if not paragraphs:
+        paragraphs = [re.sub(r"\s+", " ", text).strip()]
+
+    # Keep chunks small and independently rankable, even when PDF extraction
+    # has flattened an entire page or section into one giant paragraph.
+    chunks: list[str] = []
+    max_chunk_chars = 1_200
+    for paragraph in paragraphs:
+        sentences = re.split(r"(?<=[.!?])\s+", paragraph)
+        current = ""
+        for sentence in sentences:
+            sentence = sentence.strip()
+            if not sentence:
+                continue
+            if len(sentence) > max_chunk_chars:
+                words = sentence.split()
+                sentence_parts: list[str] = []
+                part = ""
+                for word in words:
+                    candidate = (part + " " + word).strip()
+                    if len(candidate) > max_chunk_chars and part:
+                        sentence_parts.append(part)
+                        part = word
+                    else:
+                        part = candidate
+                if part:
+                    sentence_parts.append(part)
+                sentences_to_add = sentence_parts
+            else:
+                sentences_to_add = [sentence]
+
+            for piece in sentences_to_add:
+                candidate = (current + " " + piece).strip()
+                if current and len(candidate) > max_chunk_chars:
+                    chunks.append(current)
+                    current = piece
+                else:
+                    current = candidate
+        if current:
+            chunks.append(current)
+
+    if not chunks:
+        return ""
+
+    ranked: list[tuple[int, int, str]] = []
+    for index, chunk in enumerate(chunks):
+        words = {
+            token.lower()
+            for token in re.findall(r"[A-Za-z0-9][A-Za-z0-9_-]{1,}", chunk)
+        }
+        ranked.append((len(terms & words), index, chunk))
+
+    if not terms or max((item[0] for item in ranked), default=0) == 0:
+        selected = ranked[:max_chunks]
+    else:
+        # Do not let zero-score opening paragraphs evict high-relevance
+        # passages merely because the final output is restored to source order.
+        candidates = [item for item in ranked if item[0] > 0]
+        candidates.sort(key=lambda item: (-item[0], item[1]))
+        selected = []
+        used = 0
+        for item in candidates:
+            passage_length = len(f"[Passage {item[1] + 1}] {item[2]}") + 2
+            if len(selected) >= max_chunks:
+                break
+            if used + passage_length > max_chars and selected:
+                continue
+            if passage_length > max_chars:
+                continue
+            selected.append(item)
+            used += passage_length
+        selected.sort(key=lambda item: item[1])
+
+    output: list[str] = []
+    used = 0
+    for _, index, chunk in selected:
+        passage = f"[Passage {index + 1}] {chunk}"
+        remaining = max_chars - used
+        if remaining <= 0:
+            break
+        if len(passage) > remaining:
+            passage = passage[:remaining].rsplit(" ", 1)[0]
+        if passage:
+            output.append(passage)
+            used += len(passage) + 2
+    return "\n\n".join(output)
+
 def _extract_abstract(text: str) -> str:
     """Heuristically extract the abstract from extracted PDF text."""
     patterns = [
@@ -268,17 +394,15 @@ async def chat_with_pdf(
         return "Document not found. Please upload it again."
 
     full_text = doc.get("full_text", "")
-    # Truncate to fit within context: use first 15 000 chars
-    context = full_text[:15_000]
+    # Retrieve relevant passages across the complete extracted document.
+    context = select_relevant_context(full_text, user_message, max_chars=15_000)
     history = await get_chat_history(doc_id, limit=10, db_path=db_path)
 
     if mock_mode:
-        # Deterministic mock answer
+        # Mock mode performs retrieval only; it must not pretend to generate an AI answer.
         response = (
-            f"Based on **{doc['title']}**, I can see that the document covers "
-            f"{doc.get('page_count', 'several')} pages and discusses key themes relevant to "
-            f"your question: *\"{user_message}\"*. In a live session, Gemini would analyse the "
-            f"full document text and provide a detailed, cited answer."
+            "Mock mode — retrieved text only (not an AI-generated answer).\n\n"
+            + (context if context else "No relevant extracted text was found for this question. Try different keywords.")
         )
         await save_chat_message(doc_id, "user", user_message, db_path)
         await save_chat_message(doc_id, "assistant", response, db_path)
@@ -301,7 +425,7 @@ async def chat_with_pdf(
             f"You are an expert research assistant helping to analyse an academic PDF.\n\n"
             f"Document title: {doc['title']}\n"
             f"Authors: {', '.join(doc.get('authors', []))}\n\n"
-            f"Document content (first 15 000 chars):\n{context}\n\n"
+            f"Retrieved document passages (lexical relevance; passage IDs refer to extracted-text order):\n{context}\n\n"
             f"Answer questions about this document clearly and concisely. "
             f"If the answer is not in the document, say so. "
             f"Cite specific sections or quotes where relevant."
