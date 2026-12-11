@@ -19,6 +19,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate, onStartRes
     { id: 'pdf', title: 'Analyse a document', description: 'Upload a paper and ask questions about its contents.', icon: FileSearch },
     { id: 'literature-review', title: 'Build a literature review', description: 'Synthesize selected papers into a structured review.', icon: ListChecks },
     { id: 'references', title: 'Manage references', description: 'Save papers and export formatted citations.', icon: Library },
+    { id: 'reproducibility', title: 'Audit reproducibility', description: 'Compare paper settings with a public GitHub implementation.', icon: Microscope },
   ];
 
   return (
