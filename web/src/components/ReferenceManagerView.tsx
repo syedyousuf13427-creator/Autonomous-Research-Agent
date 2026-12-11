@@ -136,7 +136,7 @@ export const ReferenceManagerView: React.FC = () => {
             Reference Manager
           </h1>
           <p className="text-sm text-[#78716C] dark:text-[#A8A29E] mt-1">
-            Manage your saved academic papers, auto-generate citations in 1,000+ formats, and export to BibTeX.
+            Manage your saved academic references, format citations in APA, MLA, Chicago or BibTeX, and export to BibTeX.
           </p>
         </div>
 
