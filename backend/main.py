@@ -22,7 +22,7 @@ from typing import Any
 import aiosqlite
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from backend.config import settings
 from backend.database import (
@@ -318,7 +318,7 @@ async def list_sessions() -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 class LiteratureSearchRequest(BaseModel):
     query: str
-    limit: int = 20
+    limit: int = Field(default=20, ge=1, le=100)
     mock: bool | None = None
     sources: list[str] | None = None  # ["semantic_scholar", "arxiv", "crossref", "openalex"]
 
@@ -383,6 +383,8 @@ async def upload_pdf(file: UploadFile = File(...)) -> dict[str, Any]:
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=422, detail="Only PDF files are accepted")
     pdf_bytes = await file.read()
+    if not pdf_bytes.startswith(b"%PDF-"):
+        raise HTTPException(status_code=422, detail="Uploaded file is not a valid PDF document")
     if len(pdf_bytes) > 50 * 1024 * 1024:  # 50 MB limit
         raise HTTPException(status_code=413, detail="PDF file too large (max 50 MB)")
     try:
@@ -405,7 +407,7 @@ async def list_pdf_docs() -> dict[str, Any]:
 
 
 class PDFChatRequest(BaseModel):
-    message: str
+    message: str = Field(min_length=1, max_length=8000)
     mock: bool | None = None
 
 
@@ -413,8 +415,12 @@ class PDFChatRequest(BaseModel):
 async def chat_pdf(doc_id: str, req: PDFChatRequest) -> dict[str, Any]:
     """Chat with a PDF document using AI."""
     use_mock = req.mock if req.mock is not None else settings.mock_mode
-    from backend.pdf_processor import chat_with_pdf, get_chat_history
-    response = await chat_with_pdf(doc_id=doc_id, user_message=req.message, mock_mode=use_mock)
+    from backend.pdf_processor import chat_with_pdf, get_chat_history, get_pdf_document
+    if not req.message.strip():
+        raise HTTPException(status_code=422, detail="message must not be empty")
+    if await get_pdf_document(doc_id) is None:
+        raise HTTPException(status_code=404, detail="PDF document not found")
+    response = await chat_with_pdf(doc_id=doc_id, user_message=req.message.strip(), mock_mode=use_mock)
     history = await get_chat_history(doc_id, limit=40)
     return {"response": response, "history": history}
 
