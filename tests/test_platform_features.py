@@ -69,6 +69,22 @@ async def test_literature_search_mock_success(async_client: httpx.AsyncClient):
     assert "url" in paper
 
 
+async def test_live_literature_search_never_returns_mock_fallback(monkeypatch):
+    """Live provider failures must not be disguised as real paper results."""
+    import backend.literature_search as literature
+
+    async def no_results(*args, **kwargs):
+        return []
+
+    monkeypatch.setattr(literature, "_search_semantic_scholar", no_results)
+    monkeypatch.setattr(literature, "_search_arxiv", no_results)
+    monkeypatch.setattr(literature, "_search_crossref", no_results)
+    monkeypatch.setattr(literature, "_search_openalex", no_results)
+
+    results = await literature.search_papers("a query with no live results", mock_mode=False)
+    assert results == []
+
+
 async def test_literature_search_empty_query_raises_validation_error(
     async_client: httpx.AsyncClient,
 ):
@@ -263,7 +279,8 @@ async def test_literature_review_generator_mock(async_client: httpx.AsyncClient)
     assert data["topic"] == payload["topic"]
     assert "review_md" in data
     assert "# Literature Review:" in data["review_md"]
-    assert "Key Themes" in data["review_md"] or "Synthesis" in data["review_md"]
+    assert "Suggested organization" in data["review_md"]
+    assert "Mock-mode notice" in data["review_md"]
     assert "Attention Is All You Need" in data["review_md"]
 
 
