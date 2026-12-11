@@ -88,7 +88,7 @@ app.include_router(auth_router)
 @app.middleware("http")
 async def require_authenticated_user(request: Request, call_next):
     public_paths = {"/", "/health", "/docs", "/openapi.json", "/redoc"}
-    if request.url.path in public_paths or request.url.path.startswith("/auth/"):
+    if request.method == "OPTIONS" or request.url.path in public_paths or request.url.path.startswith("/auth/"):
         return await call_next(request)
     if not settings.auth_required:
         request.state.user = {"id": "test-user", "email": "test@example.test", "full_name": "Test User"}
