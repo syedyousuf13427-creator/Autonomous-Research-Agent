@@ -68,7 +68,8 @@
    - **Live Mode**: Real-time research orchestrated via Google Gemini (`gemini-3.8-flash`) and Tavily Search API.
 4. **Persistent Session History**: Full research sessions, evidence chunks, and node-level audit trails are stored in SQLite and reloadable from the UI.
 5. **Research workspace**: A React/TypeScript interface for academic paper discovery, autonomous investigations, PDF analysis, literature reviews, reference management and research-session history.
-6. **Automated Quality Benchmark**: Includes an offline-reproducible 10-question evaluation benchmark measuring grounding, source relevance, and coverage.
+6. **Research Reproducibility Twin**: A read-only, evidence-linked comparison of experimental settings extracted from an uploaded PDF against a bounded set of files in a public GitHub repository. It flags matches, possible conflicts, missing settings and ambiguous configurations. It does not execute repository code or claim to reproduce experiments.
+7. **Automated Quality Benchmark**: Includes an offline-reproducible 10-question evaluation benchmark measuring grounding, source relevance, and coverage.
 
 ---
 
@@ -190,8 +191,9 @@ npm install
 npm run dev
 ```
 - Web Application will be live at: `http://localhost:3000`
-- Navigation is intentionally limited to Dashboard, Research Workspace (Deep Research + Paper Discovery), Document Analysis, Literature Review, Draft Editor, Reference Library, and Research Library.
+- Navigation is intentionally limited to Dashboard, Research Workspace (Deep Research + Paper Discovery), Document Analysis, Literature Review, Draft Editor, Reference Library, Research Library, and Reproducibility Twin.
 - The Draft Editor is a local Markdown editor; it does not currently provide AI generation, citation insertion or cloud persistence.
+- Reproducibility Twin compares paper-extracted model, dataset, epoch, batch size, learning rate, optimizer, seed and metric signals with selected README/configuration/training files. Findings include excerpts and file/line references; this is a static heuristic audit, not a reproduction run.
 - Evidence extraction, paper comparison, knowledge graph, collaboration and unsupported analytics were removed from the visible navigation until their underlying workflows are implemented and validated.
 
 #### Option B: Legacy Streamlit Dashboard (Compatibility)
