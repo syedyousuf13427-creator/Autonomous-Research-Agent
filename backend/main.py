@@ -423,6 +423,16 @@ class PDFChatRequest(BaseModel):
     mock: bool | None = None
 
 
+@app.get("/pdf/{doc_id}", tags=["pdf"])
+async def get_pdf_doc(doc_id: str) -> dict[str, Any]:
+    """Return extracted text for the selected PDF document."""
+    from backend.pdf_processor import get_pdf_document
+    document = await get_pdf_document(doc_id)
+    if document is None:
+        raise HTTPException(status_code=404, detail="PDF document not found")
+    return document
+
+
 @app.post("/pdf/{doc_id}/chat", tags=["pdf"])
 async def chat_pdf(doc_id: str, req: PDFChatRequest) -> dict[str, Any]:
     """Chat with a PDF document using AI."""
