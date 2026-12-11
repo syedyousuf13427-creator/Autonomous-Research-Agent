@@ -41,8 +41,10 @@ export const PDFChatView: React.FC<PDFChatViewProps> = ({ mockMode, preselectedT
         const matchingDoc = preselectedTitle
           ? docs.find((doc) => (doc.title || doc.filename).toLowerCase().includes(preselectedTitle.toLowerCase()))
           : undefined;
-        const chosenDoc = matchingDoc || (activeDoc ? docs.find((doc) => doc.id === activeDoc.id) : undefined) || docs[0];
-        await selectDoc(chosenDoc);
+        const chosenDoc = matchingDoc || (!preselectedTitle
+          ? (activeDoc ? docs.find((doc) => doc.id === activeDoc.id) : undefined) || docs[0]
+          : undefined);
+        if (chosenDoc) await selectDoc(chosenDoc);
       }
     } catch (e) {
       console.error(e);
@@ -109,6 +111,10 @@ export const PDFChatView: React.FC<PDFChatViewProps> = ({ mockMode, preselectedT
     'What limitations or threats to validity do the authors acknowledge?',
   ];
 
+  const hasPreselectedMatch = Boolean(preselectedTitle && documents.some((doc) =>
+    (doc.title || doc.filename).toLowerCase().includes(preselectedTitle.toLowerCase())
+  ));
+
   return (
     <div className="h-[calc(100vh-8.5rem)] flex flex-col space-y-4">
       
@@ -131,6 +137,12 @@ export const PDFChatView: React.FC<PDFChatViewProps> = ({ mockMode, preselectedT
           <input type="file" accept=".pdf" onChange={handleFileUpload} className="hidden" />
         </label>
       </div>
+
+      {preselectedTitle && !hasPreselectedMatch && (
+        <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs shrink-0">
+          You selected “{preselectedTitle}”. No matching PDF is uploaded yet. Download the paper PDF from its publisher or repository and upload it here to read and ask questions about it.
+        </div>
+      )}
 
       {error && (
         <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2 shrink-0">
