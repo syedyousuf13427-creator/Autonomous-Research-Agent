@@ -14,7 +14,7 @@ The repository contains a FastAPI + LangGraph backend, SQLite persistence, a Rea
 
 ## UI audit and simplification
 
-The React navigation is now limited to seven focused destinations:
+The React navigation now contains eight focused destinations:
 
 1. Dashboard
 2. Research Workspace (combines Deep Research and Academic Paper Discovery in tabs)
@@ -23,6 +23,7 @@ The React navigation is now limited to seven focused destinations:
 5. Draft Editor
 6. Reference Library
 7. Research Library (actual saved research sessions)
+8. Reproducibility Twin (static paper-to-public-GitHub comparison)
 
 Removed from the visible navigation or deleted because they were duplicate, misleading, disconnected, or not implemented:
 
@@ -37,6 +38,23 @@ Removed from the visible navigation or deleted because they were duplicate, misl
 - AI Writer sample paper and "Auto-Citing Active" claims: replaced with a blank local Markdown Draft Editor that clearly states AI generation, citation insertion and cloud persistence are not connected.
 
 The legacy Streamlit UI remains available temporarily for compatibility; it should only be removed after its useful workflows have been migrated or intentionally retired.
+
+## Research Reproducibility Twin
+
+The first release adds `POST /reproducibility/audit` and a React workspace. Users select an already uploaded PDF and paste a public GitHub repository root URL.
+
+- Reads extracted PDF text from the existing PDF document store.
+- Accepts only HTTPS repository-root URLs on `github.com`; it rejects arbitrary hosts, paths, query strings, and credentials.
+- Uses GitHub's API to inspect repository metadata and a bounded selection (up to 12) of small text files such as README, requirements, training scripts, and configuration files.
+- Never clones, imports, installs, or executes repository code.
+- Extracts common signals (model, dataset, epochs, batch size, learning rate, optimizer, random seed and reported metrics) with deterministic patterns.
+- Returns paper excerpts and repository path/line excerpts, with statuses for match, possible conflict, not found in inspected files, or multiple values requiring review.
+
+Set `GITHUB_TOKEN` in the backend environment to improve GitHub API rate limits. The token is read only on the server and must never be placed in frontend variables or committed to the repository.
+
+### Interpretation and limitations
+
+This is a static heuristic comparison, not proof of reproducibility. A match does not prove that the code produced the paper's result; a conflict may refer to another experiment, branch, or configuration. It does not execute training, inspect datasets or notebooks, perform OCR on scanned PDFs, or provide semantic interpretation of every experimental description. Human review is required before treating any finding as definitive.
 
 ## Remaining implementation work
 
