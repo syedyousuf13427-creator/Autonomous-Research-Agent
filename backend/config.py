@@ -19,6 +19,15 @@ class Settings(BaseSettings):
     # Application
     app_env: str = "development"
     log_level: str = "INFO"
+    auth_required: bool = True
+    auth_secret_key: str = ""
+    frontend_url: str = "http://localhost:3000"
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = ""
+    smtp_starttls: bool = True
 
     # Database
     database_url: str = "sqlite+aiosqlite:///./data/research.db"

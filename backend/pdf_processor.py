@@ -256,6 +256,7 @@ async def save_pdf_document(
     filename: str,
     pdf_bytes: bytes,
     db_path: Path = DB_PATH,
+    user_id: str | None = None,
 ) -> dict[str, Any]:
     """
     Extract text from PDF bytes, persist to database, and return the doc record.
@@ -272,8 +273,8 @@ async def save_pdf_document(
         await conn.execute(
             """
             INSERT INTO pdf_documents
-                (id, filename, file_size, title, authors, abstract, full_text, page_count, metadata, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (id, filename, file_size, title, authors, abstract, full_text, page_count, metadata, created_at, user_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 doc_id,
@@ -286,6 +287,7 @@ async def save_pdf_document(
                 page_count,
                 json.dumps({"extracted_at": now}),
                 now,
+                user_id,
             ),
         )
         await conn.commit()
@@ -302,14 +304,14 @@ async def save_pdf_document(
     }
 
 
-async def get_pdf_document(doc_id: str, db_path: Path = DB_PATH) -> dict[str, Any] | None:
+async def get_pdf_document(doc_id: str, db_path: Path = DB_PATH, user_id: str | None = None) -> dict[str, Any] | None:
     """Retrieve a PDF document record including full text."""
     if not db_path.exists():
         return None
     async with aiosqlite.connect(db_path) as conn:
         conn.row_factory = aiosqlite.Row
         async with conn.execute(
-            "SELECT * FROM pdf_documents WHERE id = ?", (doc_id,)
+            "SELECT * FROM pdf_documents WHERE id = ? AND (? IS NULL OR user_id = ?)", (doc_id, user_id, user_id)
         ) as cur:
             row = await cur.fetchone()
     if not row:
@@ -320,7 +322,7 @@ async def get_pdf_document(doc_id: str, db_path: Path = DB_PATH) -> dict[str, An
     return d
 
 
-async def list_pdf_documents(limit: int = 50, db_path: Path = DB_PATH) -> list[dict[str, Any]]:
+async def list_pdf_documents(limit: int = 50, db_path: Path = DB_PATH, user_id: str | None = None) -> list[dict[str, Any]]:
     """List PDF documents without full_text to keep response small."""
     if not db_path.exists():
         return []
@@ -328,8 +330,8 @@ async def list_pdf_documents(limit: int = 50, db_path: Path = DB_PATH) -> list[d
         conn.row_factory = aiosqlite.Row
         async with conn.execute(
             """SELECT id, filename, title, authors, abstract, page_count, file_size, created_at
-               FROM pdf_documents ORDER BY created_at DESC LIMIT ?""",
-            (limit,),
+               FROM pdf_documents WHERE (? IS NULL OR user_id = ?) ORDER BY created_at DESC LIMIT ?""",
+            (user_id, user_id, limit),
         ) as cur:
             rows = await cur.fetchall()
     results = []
@@ -383,13 +385,14 @@ async def chat_with_pdf(
     user_message: str,
     db_path: Path = DB_PATH,
     mock_mode: bool = False,
+    user_id: str | None = None,
 ) -> str:
     """
     Answer a user question about a PDF document using Gemini.
 
     Returns the assistant response string.
     """
-    doc = await get_pdf_document(doc_id, db_path)
+    doc = await get_pdf_document(doc_id, db_path, user_id)
     if not doc:
         return "Document not found. Please upload it again."
 

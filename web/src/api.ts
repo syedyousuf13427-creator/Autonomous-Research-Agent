@@ -1,10 +1,35 @@
-/**
- * web/src/api.ts
- * Type-safe API client for Autonomous Research Agent FastAPI backend.
- */
-
+/** Typed API client using an HttpOnly authentication cookie. */
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
-
+async function apiFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  return fetch(input, { ...init, credentials: 'include' });
+}
+export interface AuthUser { id: string; email: string; full_name: string; created_at: string; }
+async function authRequest(path: string, body?: unknown) {
+  const response = await apiFetch(`${BASE_URL}/auth/${path}`, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => ({detail:'Authentication request failed'}));
+  if (!response.ok) throw new Error(data.detail || 'Authentication request failed');
+  return data;
+}
+export async function getCurrentUser(): Promise<AuthUser | null> {
+  try { return (await authRequest('me')).user || null; } catch { return null; }
+}
+export async function loginUser(email: string, password: string): Promise<AuthUser> {
+  const data = await authRequest('login',{email,password}); if(!data.user) throw new Error('Sign in failed'); return data.user;
+}
+export async function registerUser(full_name: string, email: string, password: string): Promise<AuthUser> {
+  const data = await authRequest('register',{full_name,email,password}); if(!data.user) throw new Error('Registration failed'); return data.user;
+}
+export async function logoutUser(): Promise<void> { await authRequest('logout',{}); }
+export async function requestPasswordReset(email: string): Promise<string> {
+  const data=await authRequest('forgot-password',{email}); return data.message || 'If an account exists, reset instructions will be sent.';
+}
+export async function resetPassword(token: string, new_password: string): Promise<void> {
+  await authRequest('reset-password',{token,new_password});
+}
 export interface ResearchSession {
   session_id: string;
   query: string;
@@ -91,7 +116,7 @@ export interface ChatMessage {
 
 export async function checkBackendHealth(): Promise<boolean> {
   try {
-    const res = await fetch(`${BASE_URL}/health`);
+    const res = await apiFetch(`${BASE_URL}/health`);
     return res.ok;
   } catch {
     return false;
@@ -100,7 +125,7 @@ export async function checkBackendHealth(): Promise<boolean> {
 
 export async function getBackendMockMode(): Promise<boolean | null> {
   try {
-    const res = await fetch(`${BASE_URL}/health`);
+    const res = await apiFetch(`${BASE_URL}/health`);
     if (!res.ok) return null;
     const data = await res.json();
     return typeof data.mock_mode === "boolean" ? data.mock_mode : null;
@@ -110,7 +135,7 @@ export async function getBackendMockMode(): Promise<boolean | null> {
 }
 
 export async function submitResearch(query: string, mock: boolean = false): Promise<ResearchSession> {
-  const res = await fetch(`${BASE_URL}/research`, {
+  const res = await apiFetch(`${BASE_URL}/research`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ query, mock }),
@@ -123,7 +148,7 @@ export async function submitResearch(query: string, mock: boolean = false): Prom
 }
 
 export async function getSession(sessionId: string): Promise<ResearchSession> {
-  const res = await fetch(`${BASE_URL}/research/${sessionId}`);
+  const res = await apiFetch(`${BASE_URL}/research/${sessionId}`);
   if (!res.ok) {
     throw new Error('Session not found');
   }
@@ -132,7 +157,7 @@ export async function getSession(sessionId: string): Promise<ResearchSession> {
 
 export async function listSessions(): Promise<Array<{ session_id: string; query: string; status: string }>> {
   try {
-    const res = await fetch(`${BASE_URL}/sessions`);
+    const res = await apiFetch(`${BASE_URL}/sessions`);
     if (!res.ok) return [];
     const data = await res.json();
     return data.sessions || [];
@@ -147,7 +172,7 @@ export async function searchLiterature(
   limit: number = 15,
   mock: boolean = false
 ): Promise<Paper[]> {
-  const res = await fetch(`${BASE_URL}/literature/search`, {
+  const res = await apiFetch(`${BASE_URL}/literature/search`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ query, sources, limit, mock }),
@@ -161,7 +186,7 @@ export async function searchLiterature(
 
 export async function getCitations(): Promise<Citation[]> {
   try {
-    const res = await fetch(`${BASE_URL}/citations`);
+    const res = await apiFetch(`${BASE_URL}/citations`);
     if (!res.ok) return [];
     const data = await res.json();
     return data.citations || [];
@@ -171,7 +196,7 @@ export async function getCitations(): Promise<Citation[]> {
 }
 
 export async function saveCitation(citation: Partial<Citation>): Promise<{ id: string; status: string }> {
-  const res = await fetch(`${BASE_URL}/citations`, {
+  const res = await apiFetch(`${BASE_URL}/citations`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(citation),
@@ -183,7 +208,7 @@ export async function saveCitation(citation: Partial<Citation>): Promise<{ id: s
 }
 
 export async function deleteCitation(citationId: string): Promise<boolean> {
-  const res = await fetch(`${BASE_URL}/citations/${citationId}`, {
+  const res = await apiFetch(`${BASE_URL}/citations/${citationId}`, {
     method: 'DELETE',
   });
   return res.ok;
@@ -192,7 +217,7 @@ export async function deleteCitation(citationId: string): Promise<boolean> {
 export async function uploadPDF(file: File): Promise<PDFDocument> {
   const formData = new FormData();
   formData.append('file', file);
-  const res = await fetch(`${BASE_URL}/pdf/upload`, {
+  const res = await apiFetch(`${BASE_URL}/pdf/upload`, {
     method: 'POST',
     body: formData,
   });
@@ -204,7 +229,7 @@ export async function uploadPDF(file: File): Promise<PDFDocument> {
 }
 
 export async function getPDFDocument(docId: string): Promise<PDFDocument> {
-  const res = await fetch(`${BASE_URL}/pdf/${docId}`);
+  const res = await apiFetch(`${BASE_URL}/pdf/${docId}`);
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: "Could not load PDF document" }));
     throw new Error(err.detail || "Could not load PDF document");
@@ -214,7 +239,7 @@ export async function getPDFDocument(docId: string): Promise<PDFDocument> {
 
 export async function listPDFDocuments(): Promise<PDFDocument[]> {
   try {
-    const res = await fetch(`${BASE_URL}/pdf/documents`);
+    const res = await apiFetch(`${BASE_URL}/pdf/documents`);
     if (!res.ok) return [];
     const data = await res.json();
     return data.documents || [];
@@ -224,7 +249,7 @@ export async function listPDFDocuments(): Promise<PDFDocument[]> {
 }
 
 export async function chatWithPDF(docId: string, message: string, mock: boolean = false): Promise<{ response: string; history: ChatMessage[] }> {
-  const res = await fetch(`${BASE_URL}/pdf/${docId}/chat`, {
+  const res = await apiFetch(`${BASE_URL}/pdf/${docId}/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ message, mock }),
@@ -237,7 +262,7 @@ export async function chatWithPDF(docId: string, message: string, mock: boolean 
 
 export async function getPDFChatHistory(docId: string): Promise<ChatMessage[]> {
   try {
-    const res = await fetch(`${BASE_URL}/pdf/${docId}/chat`);
+    const res = await apiFetch(`${BASE_URL}/pdf/${docId}/chat`);
     if (!res.ok) return [];
     const data = await res.json();
     return data.history || [];
@@ -252,7 +277,7 @@ export async function generateLiteratureReview(
   style: string = 'thematic',
   mock: boolean = false
 ): Promise<{ topic: string; review_md: string }> {
-  const res = await fetch(`${BASE_URL}/literature/review`, {
+  const res = await apiFetch(`${BASE_URL}/literature/review`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ topic, papers, style, mock }),
@@ -310,7 +335,7 @@ export async function runReproducibilityAudit(
   documentId: string,
   repositoryUrl: string
 ): Promise<ReproducibilityAudit> {
-  const response = await fetch(BASE_URL + '/reproducibility/audit', {
+  const response = await apiFetch(BASE_URL + '/reproducibility/audit', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ document_id: documentId, repository_url: repositoryUrl }),

@@ -13,6 +13,10 @@ import pytest
 import pytest_asyncio
 
 from backend.main import app, _sessions
+from backend.config import settings
+
+# Existing integration tests cover the unauthenticated API contract; dedicated auth tests enable the guard.
+settings.auth_required = False
 
 
 @pytest_asyncio.fixture

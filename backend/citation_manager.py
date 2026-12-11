@@ -39,6 +39,7 @@ def _generate_citation_key(title: str, authors: list[str], year: int | None) -> 
 async def save_citation(
     citation: dict[str, Any],
     db_path: Path = DB_PATH,
+    user_id: str | None = None,
 ) -> str:
     """Persist a citation to SQLite. Returns the citation ID."""
     cid = citation.get("id") or str(uuid.uuid4())
@@ -57,8 +58,8 @@ async def save_citation(
             """
             INSERT INTO citations (
                 id, title, authors, abstract, venue, year, doi, arxiv_id,
-                url, citation_key, tags, notes, source, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                url, citation_key, tags, notes, source, created_at, updated_at, user_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 title       = excluded.title,
                 authors     = excluded.authors,
@@ -72,6 +73,7 @@ async def save_citation(
                 tags        = excluded.tags,
                 notes       = excluded.notes,
                 updated_at  = excluded.updated_at
+            WHERE citations.user_id = excluded.user_id
             """,
             (
                 cid,
@@ -89,6 +91,7 @@ async def save_citation(
                 citation.get("source", "manual"),
                 now,
                 now,
+                user_id,
             ),
         )
         await conn.commit()
@@ -100,6 +103,7 @@ async def save_citation(
 async def list_citations(
     limit: int = 100,
     db_path: Path = DB_PATH,
+    user_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """Return citations ordered by most recently saved."""
     if not db_path.exists():
@@ -107,7 +111,7 @@ async def list_citations(
     async with aiosqlite.connect(db_path) as conn:
         conn.row_factory = aiosqlite.Row
         async with conn.execute(
-            "SELECT * FROM citations ORDER BY created_at DESC LIMIT ?", (limit,)
+            "SELECT * FROM citations WHERE (? IS NULL OR user_id = ?) ORDER BY created_at DESC LIMIT ?", (user_id, user_id, limit)
         ) as cur:
             rows = await cur.fetchall()
     results = []
@@ -119,22 +123,22 @@ async def list_citations(
     return results
 
 
-async def delete_citation(citation_id: str, db_path: Path = DB_PATH) -> bool:
+async def delete_citation(citation_id: str, db_path: Path = DB_PATH, user_id: str | None = None) -> bool:
     """Delete a citation by ID. Returns True if deleted."""
     async with aiosqlite.connect(db_path) as conn:
-        cur = await conn.execute("DELETE FROM citations WHERE id = ?", (citation_id,))
+        cur = await conn.execute("DELETE FROM citations WHERE id = ? AND (? IS NULL OR user_id = ?)", (citation_id, user_id, user_id))
         await conn.commit()
         return cur.rowcount > 0
 
 
-async def get_citation(citation_id: str, db_path: Path = DB_PATH) -> dict[str, Any] | None:
+async def get_citation(citation_id: str, db_path: Path = DB_PATH, user_id: str | None = None) -> dict[str, Any] | None:
     """Retrieve a single citation by ID."""
     if not db_path.exists():
         return None
     async with aiosqlite.connect(db_path) as conn:
         conn.row_factory = aiosqlite.Row
         async with conn.execute(
-            "SELECT * FROM citations WHERE id = ?", (citation_id,)
+            "SELECT * FROM citations WHERE id = ? AND (? IS NULL OR user_id = ?)", (citation_id, user_id, user_id)
         ) as cur:
             row = await cur.fetchone()
     if not row:

@@ -256,3 +256,10 @@ Results are persisted to `eval/results.json`.
 
 ## License & Attribution
 Developed as an Autonomous Multi-Agent AI Engineering Final-Year Project.
+
+
+## Authentication setup
+
+The React workspace requires sign-in by default. Copy `.env.example` to `.env` and set `AUTH_SECRET_KEY` to a private random value generated with `openssl rand -hex 32`. Keep `.env` private and never commit it. Set `AUTH_REQUIRED=true` (the default). Accounts use salted scrypt password hashes and HttpOnly session cookies. Research sessions, citations, uploaded PDFs and literature reviews are scoped to the signed-in account.
+
+For forgot-password email delivery, configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` and `SMTP_FROM_EMAIL`. Without SMTP, the endpoint returns a generic response but cannot send an email. Restart the backend after pulling the changes so database migration 004 can run. Pre-authentication data is retained but is not automatically assigned to an account.
