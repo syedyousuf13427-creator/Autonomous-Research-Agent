@@ -7,6 +7,7 @@ import {
   PenLine,
   Library,
   FolderOpen,
+  Microscope,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
@@ -26,6 +27,7 @@ const navItems = [
   { id: 'writer', label: 'Draft Editor', icon: PenLine },
   { id: 'references', label: 'Reference Library', icon: Library },
   { id: 'research-library', label: 'Research Library', icon: FolderOpen },
+  { id: 'reproducibility', label: 'Reproducibility Twin', icon: Microscope },
 ];
 
 export const Sidebar: React.FC<SidebarProps> = ({
