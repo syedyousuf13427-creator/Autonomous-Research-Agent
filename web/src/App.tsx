@@ -7,7 +7,7 @@ import { PDFChatView } from './components/PDFChatView';
 import { LiteratureReviewView } from './components/LiteratureReviewView';
 import { WriterView } from './components/WriterView';
 import { ReferenceManagerView } from './components/ReferenceManagerView';
-import { AnalyticsView } from './components/AnalyticsView';
+import { ResearchLibraryView } from './components/ResearchLibraryView';
 import { checkBackendHealth } from './api';
 
 export function App() {
@@ -91,7 +91,7 @@ export function App() {
           {currentView === 'references' && <ReferenceManagerView />}
 
           {currentView === 'research-library' && (
-            <AnalyticsView
+            <ResearchLibraryView
               onSelectSession={(query) => {
                 setResearchQuery(query);
                 setCurrentView('research');
