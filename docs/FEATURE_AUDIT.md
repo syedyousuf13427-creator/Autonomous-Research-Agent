@@ -1,27 +1,53 @@
-# Feature audit and upgrade notes
+# Feature audit and UI simplification
 
-## Baseline audit
+## Existing platform
 
-The repository contains a FastAPI + LangGraph backend, SQLite persistence, a React/TypeScript/Vite workspace, a legacy Streamlit UI, academic search adapters, citation CRUD, PDF upload/chat, and a pytest suite.
+The repository contains a FastAPI + LangGraph backend, SQLite persistence, a React/TypeScript/Vite workspace, a legacy Streamlit interface, academic search adapters, citation CRUD, PDF upload/chat, and automated tests.
 
-The audit identified several prototype behaviours that should not be presented as production functionality:
+## Backend and data-integrity findings
 
-- PDF chat supplied only the first 15,000 characters of a document to the model. Relevant material later in a paper could never be retrieved.
-- The Writer screen contained hard-coded example prose and a static "Auto-Citing Active" indicator; it did not call a generation endpoint or insert citations.
-- The extraction screen contained hard-coded paper rows, not data extracted from uploaded documents.
-- Analytics displayed fixed verification, latency, and index-size numbers unrelated to persisted session measurements.
-- The reference manager populated sample references whenever the real library was empty.
-- The application currently has no user authentication or per-user data isolation. It should be treated as a single-user/local development tool, not a multi-user hosted service.
-- PDF Q&A uses a lexical passage selector after this upgrade; it is not yet an embedding-based vector RAG system and does not produce page-accurate citations.
+- PDF chat previously supplied only the first 15,000 characters of a document. The upgrade adds query-focused passage selection over the complete extracted text, with a bounded context budget.
+- PDF upload now checks the PDF signature in addition to the filename extension. PDF chat validates message length and reports unknown document IDs as 404.
+- PDF retrieval is lexical, not embedding-based vector RAG, and does not yet provide page-accurate citations.
+- Authentication and per-user data isolation are not implemented. Treat the current platform as a local/single-user development tool.
+- Historical mock-mode evaluation data is not evidence of live provider accuracy.
 
-## Changes in this branch
+## UI audit and simplification
 
-- Added query-focused passage selection across the complete extracted PDF text, bounded to a configurable prompt budget.
-- Added focused tests for late-document retrieval, ranking/order, and empty/generic inputs.
-- Added CI jobs for backend pytest and frontend TypeScript/Vite production build.
-- The following frontend screens still need deeper implementation: AI Writer generation and persistence, extraction from uploaded papers, evidence-backed analytics, and knowledge-graph/collaboration workflows.
-- Authentication, tenant isolation, production secrets management, rate limiting, and deployment hardening remain required before public hosting.
+The React navigation is now limited to seven focused destinations:
 
-## Verification status
+1. Dashboard
+2. Research Workspace (combines Deep Research and Academic Paper Discovery in tabs)
+3. Document Analysis (PDF upload and chat)
+4. Literature Review
+5. Draft Editor
+6. Reference Library
+7. Research Library (actual saved research sessions)
 
-Changes in this branch are not yet executed in a local checkout in this environment. CI is configured to run the backend and frontend checks on push and pull request. Do not treat the historical evaluation JSON as a live-model benchmark: mock-mode evaluation is not evidence of live provider accuracy.
+Removed from the visible navigation or deleted because they were duplicate, misleading, disconnected, or not implemented:
+
+- Separate AI Search and Academic Paper Finder navigation entries: consolidated into the Research Workspace's Paper Discovery tab.
+- Separate Chat with PDF and Paper Summarizer entries: consolidated into Document Analysis.
+- Separate Projects and History entries: represented by the Research Library session archive.
+- Analytics/verification telemetry cards: removed because the repository does not persist the claimed confidence, latency or corpus-size metrics.
+- Collaboration, Knowledge Graph, Citation Verification and Settings navigation entries: removed until real workflows exist.
+- Evidence Extraction / Paper Comparison screen: deleted from the React app because it displayed hard-coded sample paper rows rather than extracting evidence from user documents.
+- Fake dashboard counts and a static date: replaced with real research entry points and workflow shortcuts.
+- Fake user profile, notifications, global search and upgrade/storage footer controls: removed from the header/sidebar because they had no working backing services.
+- AI Writer sample paper and "Auto-Citing Active" claims: replaced with a blank local Markdown Draft Editor that clearly states AI generation, citation insertion and cloud persistence are not connected.
+
+The legacy Streamlit UI remains available temporarily for compatibility; it should only be removed after its useful workflows have been migrated or intentionally retired.
+
+## Remaining implementation work
+
+- Authentication, authorization, tenant isolation and protected workspaces.
+- Semantic/vector PDF RAG, document chunk metadata, page-level source citations and robust handling of scanned PDFs.
+- AI writing/generation endpoint, citation grounding, autosave and document persistence.
+- Evidence extraction from uploaded papers with provenance and editable structured outputs.
+- Evidence-derived analytics only after the backend records measurable metrics.
+- Real knowledge graph and collaboration features only if they are product priorities.
+- Production deployment, secrets management, rate limiting, observability, backups and security review.
+
+## Validation
+
+The repository has GitHub Actions configured to run backend `pytest -q` and the frontend TypeScript/Vite production build. CI status must be checked for the latest branch commit before merging. No test result should be represented as passing until GitHub Actions reports success.
