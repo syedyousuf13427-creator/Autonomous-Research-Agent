@@ -54,7 +54,7 @@ SIGNAL_PATTERNS: dict[str, tuple[str, re.Pattern[str]]] = {
         re.IGNORECASE)),
     "metric": ("Reported metric", re.compile(
         r"\b(accuracy|top[- ]?1|top[- ]?5|F1(?:[- ]score)?|precision|recall|"
-        r"mAP(?:@[\d.]+)?|BLEU|ROUGE(?:[- ]L)?|AUC|IoU)\s*(?:=|:|of)?\s*"
+        r"mAP(?:@[\d.]+)?|BLEU|ROUGE(?:[- ]L)?|AUC|IoU)\s*(?:=|:|of|reached|was|at)?\s*"
         r"(\d+(?:\.\d+)?\s*%?)", re.IGNORECASE)),
 }
 
