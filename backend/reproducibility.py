@@ -74,13 +74,14 @@ def parse_github_repository_url(repository_url: str) -> tuple[str, str, str]:
     """Accept only a plain github.com/owner/repo URL; reject arbitrary hosts/paths."""
     try:
         parsed = urlparse(repository_url.strip())
+        port = parsed.port
     except Exception as exc:
         raise RepositoryAuditError("Enter a valid GitHub repository URL.") from exc
 
     if (
         parsed.scheme != "https"
         or parsed.hostname != "github.com"
-        or parsed.port not in (None, 443)
+        or port not in (None, 443)
         or parsed.username
         or parsed.password
         or parsed.query
@@ -195,6 +196,8 @@ async def fetch_repository_snapshot(
         headers=headers, timeout=timeout, follow_redirects=False, transport=transport
     ) as client:
         metadata = await _github_json(client, f"/repos/{quote(owner)}/{quote(repo)}")
+        if metadata.get("private") is True:
+            raise RepositoryAuditError("This audit currently supports public GitHub repositories only.")
         branch = str(metadata.get("default_branch") or "main")
         tree = await _github_json(
             client,
