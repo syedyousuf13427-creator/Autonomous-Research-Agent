@@ -278,7 +278,7 @@ async def test_literature_review_generator_mock(async_client: httpx.AsyncClient)
     data = resp.json()
     assert data["topic"] == payload["topic"]
     assert "review_md" in data
-    assert "# Literature Review:" in data["review_md"]
+    assert "# Literature Review Evidence Inventory:" in data["review_md"]
     assert "Suggested organization" in data["review_md"]
     assert "Mock-mode notice" in data["review_md"]
     assert "Attention Is All You Need" in data["review_md"]
